@@ -1,0 +1,34 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::path::Path;
+
+#[tauri::command]
+async fn validate_directory(directory: String) -> Result<(), &'static str> {
+    let path = Path::new(&directory);
+    if !path.is_absolute() {
+        return Err("Enter the full path to a folder.");
+    }
+    tauri::async_runtime::spawn_blocking(move || match std::fs::metadata(directory) {
+        Ok(info) if info.is_dir() => Ok(()),
+        Ok(_) => Err("Select a folder, not a file."),
+        Err(error) => match error.kind() {
+            std::io::ErrorKind::NotFound => {
+                Err("Folder not found. Check the path or browse for a folder.")
+            }
+            std::io::ErrorKind::PermissionDenied => {
+                Err("Access denied. Choose a folder you can access.")
+            }
+            _ => Err("Cannot open this folder. Check the path and try again."),
+        },
+    })
+    .await
+    .map_err(|_| "Could not check the folder. Please try again.")?
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![validate_directory])
+        .run(tauri::generate_context!())
+        .expect("Failed to run Cap");
+}

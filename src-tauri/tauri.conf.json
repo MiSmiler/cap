@@ -1,0 +1,20 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Cap",
+  "version": "0.1.0",
+  "identifier": "dev.mismiler.cap",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{ "title": "Cap", "width": 880, "height": 680, "minWidth": 340, "minHeight": 420 }],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'",
+      "capabilities": [{ "identifier": "main-window", "windows": ["main"], "permissions": ["dialog:allow-open"] }]
+    }
+  },
+  "bundle": { "icon": ["gen/icons/icon.ico", "gen/icons/icon.png"] }
+}
