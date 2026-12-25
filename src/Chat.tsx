@@ -106,6 +106,10 @@ function History({ turns }: { turns: Turn[] }) {
   </div>;
 }
 
+function isImeKey(event: KeyboardEvent) {
+  return event.isComposing || event.keyCode === 229;
+}
+
 export function Chat({ directory, agent, onEnd }: { directory: string; agent: string; onEnd: () => void }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [sample, setSample] = useState<Sample>(samples[0]);
@@ -148,7 +152,7 @@ export function Chat({ directory, agent, onEnd }: { directory: string; agent: st
   }
 
   return <div className="chat" onKeyDown={event => {
-    if (event.key === 'Escape' && !event.nativeEvent.isComposing && !confirm.current?.open) stop();
+    if (event.key === 'Escape' && !event.repeat && !isImeKey(event.nativeEvent) && !confirm.current?.open) stop();
   }}>
     <header>
       <strong title={directory}>{folder}</strong>
@@ -161,7 +165,7 @@ export function Chat({ directory, agent, onEnd }: { directory: string; agent: st
       <textarea ref={field} rows={2} autoFocus placeholder="Message…" aria-label="Message"
         value={draft} onChange={event => setDraft(event.target.value)}
         onKeyDown={event => {
-          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+          if (event.key !== 'Enter' || event.shiftKey || isImeKey(event.nativeEvent)) return;
           event.preventDefault();
           if (!event.repeat && !busy) send();
         }} />
