@@ -1,6 +1,8 @@
 # Cap
 
-A desktop ACP client. The first Windows preview lets you select a local working directory and inspect a simulated session. It does not start an agent.
+A desktop ACP client. This Windows preview uses scripted replies. It validates the working directory but does not start an agent, read project files or execute sample commands.
+
+Select a sample below the composer and send any text. Try **Project review** for tool updates and code, **Paths & links** for file references, **Long read** for scrolling, or **Interrupted** for a partial response. Enter sends, Shift+Enter inserts a line break, and Esc stops playback. The prompt is displayed verbatim and does not change the script.
 
 ## Run on Windows
 
@@ -16,6 +18,7 @@ Use the desktop window, not the Vite URL. The native folder picker and directory
 ## Check
 
 ```powershell
+pnpm test
 pnpm build
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings

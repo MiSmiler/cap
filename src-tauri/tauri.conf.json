@@ -13,7 +13,14 @@
     "windows": [{ "title": "Cap", "width": 880, "height": 680, "minWidth": 340, "minHeight": 420 }],
     "security": {
       "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'",
-      "capabilities": [{ "identifier": "main-window", "windows": ["main"], "permissions": ["dialog:allow-open"] }]
+      "capabilities": [{
+        "identifier": "main-window",
+        "windows": ["main"],
+        "permissions": [
+          "dialog:allow-open",
+          { "identifier": "opener:allow-open-url", "allow": [{ "url": "https://*" }, { "url": "http://*" }] }
+        ]
+      }]
     }
   },
   "bundle": { "icon": ["gen/icons/icon.ico", "gen/icons/icon.png"] }

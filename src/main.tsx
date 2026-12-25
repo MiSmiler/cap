@@ -2,8 +2,9 @@ import { useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
-import { ChevronDown, FolderOpen, MessageSquare } from 'lucide-react';
+import { ChevronDown, FolderOpen } from 'lucide-react';
 import './style.css';
+import { Chat } from './Chat';
 
 const agent = 'Antigravity';
 
@@ -89,17 +90,7 @@ function App() {
   }
 
   return (
-    <main>
-      <section className="preview">
-        <span className="badge"><MessageSquare size={14} /> Simulated session</span>
-        <h2>{agent}</h2>
-        <p className="path">{directory}</p>
-        <p>This is a preview. No agent is running.</p>
-        <button autoFocus onClick={() => setInSession(false)}>
-          Change directory
-        </button>
-      </section>
-    </main>
+    <Chat directory={directory} agent={agent} onEnd={() => setInSession(false)} />
   );
 }
 
