@@ -9,13 +9,16 @@ import { SettingsButton, SettingsDialog, applyAppearance, type Preferences } fro
 
 const agent = 'Antigravity';
 
-function StartSession({ initialDirectory, onStart }: {
+function StartSession({ initialDirectory, settings, onStart }: {
   initialDirectory: string;
+  settings: Preferences;
   onStart: (directory: string) => void;
 }) {
   const [directory, setDirectory] = useState(initialDirectory);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [proxyError, setProxyError] = useState('');
+  useEffect(() => setProxyError(''), [settings]);
   const input = useRef<HTMLInputElement>(null);
 
   function updateDirectory(value: string) {
@@ -39,15 +42,26 @@ function StartSession({ initialDirectory, onStart }: {
     event.preventDefault();
     if (busy || !directory.trim()) return;
     setBusy(true);
+    setError('');
+    setProxyError('');
     try {
       await invoke('validate_directory', { directory });
-      onStart(directory);
     } catch (reason) {
       setError(typeof reason === 'string' ? reason : 'Could not check the folder. Please try again.');
       input.current?.focus();
-    } finally {
       setBusy(false);
+      return;
     }
+    try {
+      if (settings.use_proxy && settings.check_proxy) {
+        await invoke('check_proxy', { settings });
+      }
+    } catch (reason) {
+      setProxyError(typeof reason === 'string' ? reason : 'Could not check the proxy. Please try again.');
+      setBusy(false);
+      return;
+    }
+    onStart(directory);
   }
 
   return (
@@ -74,6 +88,7 @@ function StartSession({ initialDirectory, onStart }: {
           </div>
           <button className="primary" disabled={busy || !directory.trim()}>Start Session</button>
         </div>
+        {proxyError && <p className="proxy-error" role="alert">{proxyError}</p>}
       </form>
     </main>
   );
@@ -110,7 +125,7 @@ function App({ initial, lastDirectory, warning }: {
     {inSession
       ? <Chat directory={directory} agent={agent} onEnd={() => setInSession(false)} onSettings={() => setEditing(true)} />
       : <>
-        <StartSession initialDirectory={directory} onStart={start} />
+        <StartSession initialDirectory={directory} settings={settings} onStart={start} />
         <SettingsButton onOpen={() => setEditing(true)} />
       </>}
     {notice && <div className="notice" role="alert">{notice}<button onClick={() => setNotice('')}>Dismiss</button></div>}
@@ -126,7 +141,7 @@ async function launch() {
     invoke<Preferences>('load_settings'), invoke<{ last_directory: string }>('load_state'),
   ]);
   const initial: Preferences = config.status === 'fulfilled' ? config.value : {
-    theme: 'light', font_size: 14, use_proxy: false, proxy_url: '',
+    theme: 'light', font_size: 14, use_proxy: false, check_proxy: true, proxy_url: '',
   };
   applyAppearance(initial);
   const warning = [config, state].flatMap(result => result.status === 'rejected'

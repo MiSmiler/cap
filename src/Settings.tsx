@@ -7,6 +7,7 @@ export type Preferences = {
   theme: 'light' | 'dark' | 'system';
   font_size: number;
   use_proxy: boolean;
+  check_proxy: boolean;
   proxy_url: string;
 };
 
@@ -96,9 +97,15 @@ export function SettingsDialog({ initial, onClose }: {
         <label className="toggle"><input type="checkbox" checked={draft.use_proxy}
           onChange={event => update({ use_proxy: event.target.checked })} />Use custom HTTP proxy</label>
         <input type="text" aria-label="HTTP proxy URL" autoComplete="off" spellCheck={false}
-          placeholder="http://127.0.0.1:7890" disabled={!draft.use_proxy} value={draft.proxy_url}
+          placeholder="http://127.0.0.1:7897" disabled={!draft.use_proxy} value={draft.proxy_url}
           onChange={event => update({ proxy_url: event.target.value })} />
         <p>Applies to new agents only. When off, agents inherit the environment.</p>
+        <label className="toggle proxy-check">
+          <input type="checkbox" checked={draft.check_proxy} disabled={!draft.use_proxy}
+            onChange={event => update({ check_proxy: event.target.checked })} />
+          Check proxy before starting an agent
+        </label>
+        <p>Block startup if the proxy port is unreachable.</p>
         {error && <p role="alert">{error}</p>}
         <footer>
           <button type="button" onClick={cancel}>Cancel</button>

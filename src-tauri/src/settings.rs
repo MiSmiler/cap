@@ -26,6 +26,7 @@ pub struct Settings {
     font_size: u8,
     use_proxy: bool,
     proxy_url: String,
+    check_proxy: bool,
 }
 
 impl Default for Settings {
@@ -35,6 +36,7 @@ impl Default for Settings {
             font_size: 14,
             use_proxy: false,
             proxy_url: String::new(),
+            check_proxy: true,
         }
     }
 }
@@ -44,21 +46,55 @@ impl Settings {
         if !(12..=24).contains(&self.font_size) {
             return Err("Font size must be between 12 and 24 px.");
         }
-        if self.use_proxy {
-            let address = &self.proxy_url;
-            let valid = address
-                .split_once("://")
-                .is_some_and(|(_, rest)| !rest.is_empty() && !rest.starts_with('/'))
-                && !address.contains(['\\', '?', '#'])
-                && !address.contains(char::is_whitespace)
-                && Url::parse(address).is_ok_and(|url| {
-                    matches!(url.scheme(), "http" | "https") && url.has_host() && url.path() == "/"
-                });
-            if !valid {
-                return Err("Enter a valid HTTP or HTTPS proxy URL, e.g. http://127.0.0.1:7890.");
-            }
-        }
+        self.proxy()?;
         Ok(())
+    }
+
+    fn proxy(&self) -> Result<Option<Url>> {
+        if !self.use_proxy {
+            return Ok(None);
+        }
+        const INVALID: &str = "Enter a valid HTTP or HTTPS proxy URL, e.g. http://127.0.0.1:7897.";
+        let address = &self.proxy_url;
+        let url = Url::parse(address).map_err(|_| INVALID)?;
+        if address
+            .split_once("://")
+            .is_none_or(|(_, rest)| rest.starts_with('/'))
+            || address.contains(['\\', '?', '#'])
+            || address.contains(char::is_whitespace)
+            || !matches!(url.scheme(), "http" | "https")
+            || !url.has_host()
+            || url.path() != "/"
+            || url.port() == Some(0)
+        {
+            return Err(INVALID);
+        }
+        Ok(Some(url))
+    }
+}
+
+#[tauri::command]
+pub async fn check_proxy(settings: Settings) -> std::result::Result<(), String> {
+    use std::time::Duration;
+    use tokio::{net::TcpStream, time::timeout};
+
+    let Some(proxy) = settings.proxy()?.filter(|_| settings.check_proxy) else {
+        return Ok(());
+    };
+    let host = proxy.host_str().expect("Validated proxy host");
+    let port = proxy.port_or_known_default().expect("HTTP or HTTPS port");
+    let address = host.trim_matches(['[', ']']);
+    // Include hostname resolution in the deadline. Never send credentials or HTTP requests.
+    match timeout(
+        Duration::from_millis(200),
+        TcpStream::connect((address, port)),
+    )
+    .await
+    {
+        Ok(Ok(_)) => Ok(()),
+        _ => Err(format!(
+            "Proxy {host}:{port} is unreachable. Start your proxy service or check Settings."
+        )),
     }
 }
 
@@ -114,6 +150,7 @@ fn save(path: &Path, settings: Settings) -> Result<()> {
         ("font_size", Value::from(i64::from(settings.font_size))),
         ("use_proxy", Value::from(settings.use_proxy)),
         ("proxy_url", Value::from(settings.proxy_url)),
+        ("check_proxy", Value::from(settings.check_proxy)),
     ] {
         if let Some(old) = doc.get(key) {
             *value.decor_mut() = old.as_value().ok_or(INVALID_CONFIG)?.decor().clone();
@@ -157,6 +194,44 @@ pub async fn remember_directory(directory: String) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preflight_defaults_on_for_existing_configs_and_can_be_disabled() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(
+            &path,
+            "use_proxy = true\nproxy_url = 'http://localhost:7897'\n",
+        )
+        .unwrap();
+        let mut settings = load(&path).unwrap();
+        assert!(settings.check_proxy);
+        settings.check_proxy = false;
+        save(&path, settings).unwrap();
+        assert!(!load(&path).unwrap().check_proxy);
+    }
+
+    #[test]
+    fn checks_each_start_without_exposing_credentials() {
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let check = |use_proxy, check_proxy_enabled| {
+            tauri::async_runtime::block_on(check_proxy(Settings {
+                use_proxy,
+                check_proxy: check_proxy_enabled,
+                proxy_url: format!("http://user:secret@{address}"),
+                ..Default::default()
+            }))
+        };
+        check(true, true).unwrap();
+        drop(listener);
+        let error = check(true, true).unwrap_err();
+        assert!(error.contains(&address.to_string()));
+        assert!(!error.contains("user:secret"));
+        check(false, true).unwrap();
+        check(true, false).unwrap();
+    }
 
     #[test]
     fn preserves_manual_settings_and_comments() {

@@ -34,6 +34,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             validate_directory,
             settings::load_settings,
+            settings::check_proxy,
             settings::save_settings,
             settings::load_state,
             settings::remember_directory

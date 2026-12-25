@@ -40,7 +40,7 @@ input::placeholder, textarea::placeholder { color: light-dark(#767b80, #959aa2);
 input:focus, select:focus { outline: none; border-color: #81878c; }
 button:focus-visible { outline: 1px solid var(--muted); outline-offset: 2px; }
 input[aria-invalid=true] { border-color: var(--error); }
-#error { color: var(--error); margin-top: 4px; }
+#error, .proxy-error { color: var(--error); margin-top: 4px; overflow-wrap: anywhere; }
 button, select { cursor: pointer; }
 button { background: var(--surface); white-space: nowrap; }
 button:hover:enabled { background: light-dark(#ebecec, #35383e); }
