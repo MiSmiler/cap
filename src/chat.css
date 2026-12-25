@@ -22,7 +22,11 @@
 .mock-label { border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 11px; }
 .chat header button { height: 27px; }
 .column { width: min(920px, 100% - 2 * var(--gutter)); margin-inline: auto; }
-.history { position: relative; min-height: 0; }
+.history {
+  position: relative;
+  min-height: 0;
+  background: var(--canvas);
+}
 /* Keep absolutely positioned message content inside the scrollable viewport. */
 .viewport { position: relative; height: 100%; overflow-y: auto; overscroll-behavior-y: contain; }
 .transcript { padding-block: 22px 10px; font-size: var(--text); line-height: 1.72; overflow-wrap: anywhere; }
@@ -44,7 +48,7 @@
 .user-message { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; margin-bottom: 7px; }
 .prompt-meta { display: flex; align-items: center; gap: 8px; }
 .transcript time { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.result time { margin-left: auto; }
+.result:has(time) { justify-content: flex-end; }
 .prompt {
   max-width: 85%;
   white-space: pre-wrap;
@@ -149,8 +153,13 @@
 .markdown tr > :last-child { border-right: 0; }
 .markdown tbody tr:last-child td { border-bottom: 0; }
 .markdown thead, .markdown tr:nth-child(even) { background: var(--surface); }
-.composer { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px 8px; margin-bottom: 14px; }
-.composer:focus-within { border-color: #999fa3; }
+.composer {
+  width: 100%;
+  padding: 10px max(12px, 50% - 460px) 8px;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.composer:focus-within { border-top-color: light-dark(#999fa3, #777e86); }
 .composer textarea {
   display: block;
   width: 100%;
@@ -165,9 +174,9 @@
   background: transparent;
   font: var(--text)/1.5 'Segoe UI', system-ui, sans-serif;
 }
-.composer-bar { justify-content: space-between; margin-top: 6px; }
+.composer-bar { justify-content: space-between; margin-top: 3px; }
 .composer-bar label { margin: 0; font-size: 12px; }
-.composer-bar select { appearance: auto; width: auto; height: 26px; padding: 0 4px; border: 0; background: var(--surface); }
+.composer-bar select { appearance: auto; width: auto; height: 26px; padding: 0 4px; background: var(--canvas); }
 .submit { display: grid; place-items: center; padding: 0; width: 30px; height: 30px; border-radius: 7px; }
 .submit:enabled { color: var(--canvas); background: light-dark(#373a3d, #d6d9de); border-color: transparent; }
 .submit:hover:enabled { background: light-dark(#161819, #fff); }
