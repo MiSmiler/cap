@@ -10,7 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "Cap", "width": 880, "height": 680, "minWidth": 340, "minHeight": 420 }],
+    "windows": [{ "title": "Cap", "width": 880, "height": 680, "minWidth": 340, "minHeight": 420, "zoomHotkeysEnabled": true }],
     "security": {
       "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'",
       "capabilities": [{
