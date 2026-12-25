@@ -8,7 +8,6 @@ import typescript from 'highlight.js/lib/languages/typescript';
 import javascript from 'highlight.js/lib/languages/javascript';
 import json from 'highlight.js/lib/languages/json';
 import bash from 'highlight.js/lib/languages/bash';
-import 'highlight.js/styles/github.css';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { Check, Copy, AlertCircle } from 'lucide-react';
 

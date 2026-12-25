@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, Load
 import { CopyButton, Markdown } from './Markdown';
 import { play, samples, type Sample } from './mock';
 import { applyEvent, type SessionEvent, type Turn } from './session';
+import { SettingsButton } from './Settings';
 import './chat.css';
 
 const toolIcons = { running: LoaderCircle, done: Check, failed: X, stopped: CircleAlert, unknown: CircleAlert };
@@ -110,7 +111,12 @@ function isImeKey(event: KeyboardEvent) {
   return event.isComposing || event.keyCode === 229;
 }
 
-export function Chat({ directory, agent, onEnd }: { directory: string; agent: string; onEnd: () => void }) {
+export function Chat({ directory, agent, onEnd, onSettings }: {
+  directory: string;
+  agent: string;
+  onEnd: () => void;
+  onSettings: () => void;
+}) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [sample, setSample] = useState<Sample>(samples[0]);
   const [draft, setDraft] = useState('');
@@ -158,6 +164,7 @@ export function Chat({ directory, agent, onEnd }: { directory: string; agent: st
       <strong title={directory}>{folder}</strong>
       <span>{agent}</span>
       <span className="mock-label">Mock</span>
+      <SettingsButton onOpen={onSettings} />
       <button onClick={() => turns.length || draft ? confirm.current?.showModal() : onEnd()}>End Session</button>
     </header>
     <History turns={turns} />

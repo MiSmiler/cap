@@ -1,12 +1,18 @@
 :root {
   font: 13px/1.5 'Segoe UI', system-ui, sans-serif;
-  color: #222528;
-  background: #fff;
-  --muted: #565d64;
-  --line: #d9dcde;
-  --surface: #f5f6f6;
-  --error: #a82b26;
+  color-scheme: light;
+  --canvas: light-dark(#fff, #1c1d20);
+  --ink: light-dark(#222528, #e2e4e7);
+  --muted: light-dark(#565d64, #acb2bb);
+  --line: light-dark(#d9dcde, #414449);
+  --surface: light-dark(#f5f6f6, #26282c);
+  --error: light-dark(#a82b26, #ffaba6);
+  --link: light-dark(#245bb2, #91bdff);
+  color: var(--ink);
+  background: var(--canvas);
 }
+:root[data-theme=dark] { color-scheme: dark; }
+:root[data-theme=system] { color-scheme: light dark; }
 
 * { box-sizing: border-box; }
 body, h1, h2, p { margin: 0; }
@@ -27,17 +33,17 @@ input, select, button {
   color: inherit;
   border: 1px solid var(--line);
   border-radius: 5px;
-  background: white;
+  background: var(--canvas);
 }
 input, select { width: 100%; min-width: 0; padding-right: 36px; }
-input::placeholder { color: #767b80; }
+input::placeholder, textarea::placeholder { color: light-dark(#767b80, #959aa2); }
 input:focus, select:focus { outline: none; border-color: #81878c; }
 button:focus-visible { outline: 1px solid var(--muted); outline-offset: 2px; }
 input[aria-invalid=true] { border-color: var(--error); }
 #error { color: var(--error); margin-top: 4px; }
 button, select { cursor: pointer; }
 button { background: var(--surface); white-space: nowrap; }
-button:hover:enabled { background: #ebecec; }
+button:hover:enabled { background: light-dark(#ebecec, #35383e); }
 button:disabled { color: #83888c; cursor: default; }
 .directory, .agent { position: relative; }
 .directory button {
@@ -58,4 +64,4 @@ button:disabled { color: #83888c; cursor: default; }
 select { appearance: none; }
 .agent svg { position: absolute; right: 9px; top: 9px; pointer-events: none; color: var(--muted); }
 .primary { padding-inline: 14px; font-weight: 500; }
-.primary:enabled { border-color: #babec1; }
+.primary:enabled { border-color: light-dark(#babec1, #737880); }

@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod settings;
+
 use std::path::Path;
 
 #[tauri::command]
@@ -29,7 +31,13 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![validate_directory])
+        .invoke_handler(tauri::generate_handler![
+            validate_directory,
+            settings::load_settings,
+            settings::save_settings,
+            settings::load_state,
+            settings::remember_directory
+        ])
         .run(tauri::generate_context!())
         .expect("Failed to run Cap");
 }

@@ -1,10 +1,11 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { ChevronDown, FolderOpen } from 'lucide-react';
 import './style.css';
 import { Chat } from './Chat';
+import { SettingsButton, SettingsDialog, applyAppearance, type Preferences } from './Settings';
 
 const agent = 'Antigravity';
 
@@ -78,20 +79,60 @@ function StartSession({ initialDirectory, onStart }: {
   );
 }
 
-function App() {
-  const [directory, setDirectory] = useState('');
+function App({ initial, lastDirectory, warning }: {
+  initial: Preferences;
+  lastDirectory: string;
+  warning: string;
+}) {
+  const [directory, setDirectory] = useState(lastDirectory);
   const [inSession, setInSession] = useState(false);
+  const [settings, setSettings] = useState(initial);
+  const [editing, setEditing] = useState(false);
+  const [notice, setNotice] = useState(warning);
 
-  if (!inSession) {
-    return <StartSession initialDirectory={directory} onStart={path => {
-      setDirectory(path);
-      setInSession(true);
-    }} />;
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (event.key !== ',' || !event.ctrlKey || event.isComposing || event.altKey) return;
+      event.preventDefault();
+      if (!document.querySelector('dialog[open]')) setEditing(true);
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, []);
+
+  function start(path: string) {
+    setDirectory(path);
+    setInSession(true);
+    invoke('remember_directory', { directory: path }).catch(() => setNotice('Could not remember the working directory.'));
   }
 
-  return (
-    <Chat directory={directory} agent={agent} onEnd={() => setInSession(false)} />
-  );
+  return <>
+    {inSession
+      ? <Chat directory={directory} agent={agent} onEnd={() => setInSession(false)} onSettings={() => setEditing(true)} />
+      : <>
+        <StartSession initialDirectory={directory} onStart={start} />
+        <SettingsButton onOpen={() => setEditing(true)} />
+      </>}
+    {notice && <div className="notice" role="alert">{notice}<button onClick={() => setNotice('')}>Dismiss</button></div>}
+    {editing && <SettingsDialog initial={settings} onClose={saved => {
+      if (saved) setSettings(saved);
+      setEditing(false);
+    }} />}
+  </>;
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+async function launch() {
+  const [config, state] = await Promise.allSettled([
+    invoke<Preferences>('load_settings'), invoke<{ last_directory: string }>('load_state'),
+  ]);
+  const initial: Preferences = config.status === 'fulfilled' ? config.value : {
+    theme: 'light', font_size: 14, use_proxy: false, proxy_url: '',
+  };
+  applyAppearance(initial);
+  const warning = [config, state].flatMap(result => result.status === 'rejected'
+    ? [typeof result.reason === 'string' ? result.reason : 'Could not load preferences.'] : []).join(' ');
+  createRoot(document.getElementById('root')!).render(<App initial={initial} warning={warning}
+    lastDirectory={state.status === 'fulfilled' ? state.value.last_directory : ''} />);
+}
+
+void launch();
