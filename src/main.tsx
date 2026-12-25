@@ -141,7 +141,7 @@ function App({ initial, lastDirectory, warning, configLoaded }: {
 
   return <>
     {inSession
-      ? <Chat directory={directory} agent={agent} live={live.view} onEnd={end} onSettings={() => setEditing(true)} />
+      ? <Chat directory={directory} agent={agent} connection={live} onEnd={end} onSettings={() => setEditing(true)} />
       : <>
         <StartSession initialDirectory={directory} settings={settings} onStart={start} />
         <SettingsButton onOpen={() => setEditing(true)} />

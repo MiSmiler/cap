@@ -22,6 +22,32 @@ test('preserves chunk boundaries without merging across activity', () => {
   ]);
 });
 
+test('merges partial tool updates by id, retaining omitted input and timing', () => {
+  const turn = replay(
+    { kind: 'update', id: 'a', changes: { title: 'Read', input: 'marker.txt' } },
+    { kind: 'update', id: 'b', changes: { title: 'Read' } },
+    { kind: 'update', id: 'a', changes: { status: 'done' } },
+    { kind: 'update', id: 'a', changes: { output: 'marker' } },
+    { kind: 'finish', result: 'done' },
+  );
+  expect(turn.blocks).toMatchObject([
+    { kind: 'tool', id: 'a', input: 'marker.txt', output: 'marker', startedAt: 0, endedAt: 1000, status: 'done' },
+    { kind: 'tool', id: 'b', startedAt: 500, endedAt: 2000, status: 'unknown' },
+  ]);
+});
+
+test('keeps separate messages and permission notices after a prompt error', () => {
+  const turn = replay(
+    { kind: 'text', messageId: 'a', text: 'One' },
+    { kind: 'text', messageId: 'b', text: 'Two' },
+    { kind: 'notice', message: 'Permission cancelled.' },
+    { kind: 'finish', result: 'failed', message: 'Request failed.' },
+  );
+  expect(turn.blocks).toHaveLength(2);
+  expect(turn.notice).toBe('Permission cancelled. Request failed.');
+  expect(turn.status).toBe('failed');
+});
+
 test('stopping freezes partial output and does not affect a later turn', () => {
   const stopped = replay(
     { kind: 'text', text: 'Partial' },

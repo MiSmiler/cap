@@ -1,6 +1,6 @@
 # Cap
 
-A desktop ACP client. In this Windows preview, starting an Antigravity session launches `agy acp` from PATH in the selected directory. Cap negotiates ACP v1 and creates a session. Sending prompts is not enabled yet; permission requests are cancelled. Choose **Mock** in development to try scripted replies without starting an agent.
+A desktop ACP client. In this Windows preview, starting an Antigravity session launches `agy acp` from PATH in the selected directory. Cap negotiates ACP v1 and creates a session. Messages go to the real agent, which can use tools in the working directory. Explicit permission requests are cancelled until approval controls are available. Use Esc to request cancellation; previously completed actions are not undone. Choose **Mock** in development to try scripted replies without starting an agent.
 
 Select a sample below the composer and send any text. Try **Project review** for tool updates and code, **Paths & links** for file references, **Long read** for scrolling, or **Interrupted** for a partial response. Enter sends, Shift+Enter inserts a line break, and Esc stops playback. The prompt is displayed verbatim and does not change the script.
 

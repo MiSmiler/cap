@@ -1,3 +1,5 @@
+mod turn;
+
 use crate::settings::{self, Settings};
 use agent_client_protocol::{
     Agent, ByteStreams, Client,
@@ -5,9 +7,8 @@ use agent_client_protocol::{
     v1::{
         ConnectionTo,
         schema::{
-            ContentBlock, InitializeRequest, NewSessionRequest, RequestPermissionOutcome,
+            InitializeRequest, NewSessionRequest, RequestPermissionOutcome,
             RequestPermissionRequest, RequestPermissionResponse, SessionId, SessionNotification,
-            SessionUpdate,
         },
     },
 };
@@ -21,8 +22,14 @@ use std::{
     time::Duration,
 };
 use tauri::ipc::Channel;
-use tokio::{process::Command, sync::oneshot, task::JoinHandle, time::timeout};
+use tokio::{
+    process::Command,
+    sync::{mpsc, oneshot},
+    task::JoinHandle,
+    time::timeout,
+};
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
+use turn::{Action, Delta};
 
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -30,6 +37,7 @@ pub enum Event {
     Creating,
     Ready,
     Text { text: String },
+    Turn { turn: u32, event: Delta },
     PermissionCancelled,
     Failed { message: &'static str },
 }
@@ -40,6 +48,8 @@ type Publish = Arc<dyn Fn(Event) + Send + Sync>;
 #[derive(Default)]
 struct Inbox {
     session: Option<SessionId>,
+    active: Option<u32>,
+    has_prompted: bool,
     pending: Vec<SessionNotification>,
 }
 
@@ -49,11 +59,18 @@ impl Inbox {
             self.pending.push(notification);
             return;
         };
-        if id == &notification.session_id
-            && let SessionUpdate::AgentMessageChunk(chunk) = notification.update
-            && let ContentBlock::Text(content) = chunk.content
+        if id != &notification.session_id {
+            return;
+        }
+        let Some(event) = turn::convert(notification.update) else {
+            return;
+        };
+        if let Some(turn) = self.active {
+            publish(Event::Turn { turn, event });
+        } else if !self.has_prompted
+            && let Delta::Text { text, .. } = event
         {
-            publish(Event::Text { text: content.text });
+            publish(Event::Text { text });
         }
     }
 
@@ -70,11 +87,13 @@ async fn protocol(
     transport: impl agent_client_protocol::ConnectTo<Client> + 'static,
     directory: PathBuf,
     publish: Publish,
+    actions: mpsc::Receiver<Action>,
 ) {
     let inbox = Arc::new(Mutex::new(Inbox::default()));
     let updates = inbox.clone();
     let notify = publish.clone();
     let permissions = publish.clone();
+    let requests = inbox.clone();
     let mut failure = "ACP initialization failed. Check agy and your sign-in.";
     let stage = &mut failure;
     let send = publish.clone();
@@ -88,8 +107,17 @@ async fn protocol(
             agent_client_protocol::on_receive_notification!(),
         )
         .on_receive_request(
-            async move |_: RequestPermissionRequest, responder, _cx| {
-                permissions(Event::PermissionCancelled);
+            async move |request: RequestPermissionRequest, responder, _cx| {
+                {
+                    let inbox = requests.lock().unwrap();
+                    if inbox.session.as_ref().is_none_or(|id| id == &request.session_id) {
+                        if let Some(turn) = inbox.active {
+                            permissions(Event::Turn { turn, event: Delta::Notice { message: "Permission request cancelled. Approvals are not enabled yet." } });
+                        } else {
+                            permissions(Event::PermissionCancelled);
+                        }
+                    }
+                }
                 responder.respond(RequestPermissionResponse::new(
                     RequestPermissionOutcome::Cancelled,
                 ))
@@ -127,9 +155,8 @@ async fn protocol(
             };
             let session = result?;
             *stage = "The agent connection closed.";
-            inbox.lock().unwrap().ready(session.session_id, &send);
-            connection.incoming_closed().await;
-            Ok(())
+            inbox.lock().unwrap().ready(session.session_id.clone(), &send);
+            turn::run(connection, session.session_id, &inbox, &send, actions).await
         })
         .await;
     // SDK errors can include command output or other sensitive agent data.
@@ -180,6 +207,7 @@ fn command(executable: &Path, directory: &Path, proxy: Option<&url::Url>) -> Com
 }
 
 struct Job {
+    actions: mpsc::Sender<Action>,
     close: oneshot::Sender<()>,
     task: JoinHandle<()>,
 }
@@ -233,6 +261,7 @@ pub async fn start_agent(
         child.stdout.take().unwrap().compat(),
     );
     let (close, closed) = oneshot::channel();
+    let (actions, receiver) = mpsc::channel(4);
     let task = tokio::spawn(async move {
         let publish: Publish = Arc::new(move |event| {
             let _ = events.send(event);
@@ -240,7 +269,7 @@ pub async fn start_agent(
         tokio::select! {
             biased;
             _ = closed => (),
-            _ = protocol(transport, directory, publish) => (),
+            _ = protocol(transport, directory, publish, receiver) => (),
         }
         // Closing the transport signals EOF. Bound the wait for an unresponsive agent.
         if timeout(Duration::from_millis(500), child.wait())
@@ -250,8 +279,62 @@ pub async fn start_agent(
             let _ = child.kill().await;
         }
     });
-    jobs.insert(id, Job { close, task });
+    jobs.insert(
+        id,
+        Job {
+            close,
+            task,
+            actions,
+        },
+    );
     Ok(id)
+}
+
+impl Sessions {
+    async fn dispatch(&self, id: u32, action: Action) -> Result<(), &'static str> {
+        let jobs = self.0.lock().await;
+        let job = jobs.get(&id).ok_or("Session not found.")?;
+        job.actions
+            .try_send(action)
+            .map_err(|_| "Agent is unavailable.")
+    }
+}
+
+#[tauri::command]
+pub async fn send_prompt(
+    id: u32,
+    turn: u32,
+    text: String,
+    sessions: tauri::State<'_, Sessions>,
+) -> Result<(), &'static str> {
+    if text.trim().is_empty() {
+        return Err("Empty prompt.");
+    }
+    let (accepted, result) = oneshot::channel();
+    sessions
+        .dispatch(
+            id,
+            Action::Prompt {
+                turn,
+                text,
+                accepted,
+            },
+        )
+        .await?;
+    match result.await {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("Agent is busy."),
+        Err(_) => Err("Agent disconnected."),
+    }
+}
+
+#[tauri::command]
+pub async fn cancel_prompt(
+    id: u32,
+    turn: u32,
+    sessions: tauri::State<'_, Sessions>,
+) -> Result<(), &'static str> {
+    sessions.dispatch(id, Action::Cancel { turn }).await
 }
 
 #[tauri::command]

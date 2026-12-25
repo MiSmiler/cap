@@ -35,18 +35,20 @@ fn sets_cwd_and_child_only_proxy_overrides() {
 }
 
 #[tokio::test]
-async fn routes_immediate_updates_once_and_cancels_permission() {
+async fn handles_immediate_updates_permissions_and_repeated_prompts() {
     let (client, peer) = duplex(16384);
     let (read, write) = split(client);
     let transport = ByteStreams::new(write.compat_write(), read.compat());
     let dir = tempfile::tempdir().unwrap();
     let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let (actions, receiver) = mpsc::channel(4);
     let driver = tokio::spawn(protocol(
         transport,
         dir.path().into(),
         Arc::new(move |event| {
             let _ = tx.send(event);
         }),
+        receiver,
     ));
     timeout(Duration::from_secs(3), async {
         let (reader, mut writer) = split(peer);
@@ -73,6 +75,40 @@ async fn routes_immediate_updates_once_and_cancels_permission() {
         assert!(received.contains(&Event::PermissionCancelled));
         received.retain(|event| *event != Event::PermissionCancelled);
         assert_eq!(received, [Event::Ready, Event::Text { text: "hello".into() }]);
+        for turn in 0..4 {
+            let (accepted, ack) = oneshot::channel();
+            actions.send(Action::Prompt { turn, text: format!("Question {turn}"), accepted }).await.unwrap();
+            assert!(ack.await.unwrap());
+            let prompt = next().await;
+            assert_eq!(prompt["method"], "session/prompt");
+            assert_eq!(prompt["params"]["sessionId"], "test");
+            assert_eq!(prompt["params"]["prompt"][0]["text"], format!("Question {turn}"));
+            let (accepted, ack) = oneshot::channel();
+            actions.send(Action::Prompt { turn: 9, text: "Busy".into(), accepted }).await.unwrap();
+            assert!(!ack.await.unwrap());
+            if turn == 0 || turn == 1 {
+                actions.send(Action::Cancel { turn }).await.unwrap();
+                let cancel = next().await;
+                assert_eq!(cancel["method"], "session/cancel");
+                assert_eq!(cancel["params"]["sessionId"], "test");
+                assert!(events.try_recv().is_err());
+            }
+            let reason = if turn == 0 { "cancelled" } else { "end_turn" };
+            let result = if turn == 2 {
+                json!({"jsonrpc":"2.0","id":prompt["id"],"error":{"code":-32603,"message":"sensitive data"}})
+            } else {
+                json!({"jsonrpc":"2.0","id":prompt["id"],"result":{"stopReason":reason}})
+            };
+            writer.write_all(format!("{}\n{result}\n",update("test")).as_bytes()).await.unwrap();
+            assert_eq!(events.recv().await.unwrap(), Event::Turn { turn, event: Delta::Text { text:"hello".into(), message_id:None } });
+            let Some(Event::Turn { turn: completed, event: Delta::Finish { result, message } }) = events.recv().await else {
+                panic!("Expected a terminal prompt event");
+            };
+            assert_eq!(completed, turn);
+            assert_eq!(result, ["stopped", "done", "failed", "done"][turn as usize]);
+            assert_eq!(message.is_some(), turn == 2);
+            assert!(!message.unwrap_or_default().contains("sensitive data"));
+        }
         writer.shutdown().await.unwrap();
         driver.await.unwrap();
         assert!(matches!(events.recv().await, Some(Event::Failed { .. })));

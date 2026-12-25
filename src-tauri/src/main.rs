@@ -49,6 +49,8 @@ fn main() {
             validate_directory,
             agent::start_agent,
             agent::end_agent,
+            agent::send_prompt,
+            agent::cancel_prompt,
             settings::load_settings,
             settings::check_proxy,
             settings::save_settings,

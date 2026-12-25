@@ -4,7 +4,7 @@ import { CopyButton, Markdown } from './Markdown';
 import { play, samples, type Sample } from './mock';
 import { applyEvent, type SessionEvent, type Turn } from './session';
 import { SettingsButton } from './Settings';
-import type { AgentView } from './agent';
+import type { AgentView, useAgent } from './agent';
 import './chat.css';
 
 const toolIcons = { running: LoaderCircle, done: Check, failed: X, stopped: CircleAlert, unknown: CircleAlert };
@@ -29,7 +29,7 @@ function Timestamp({ at }: { at: number }) {
   return <time dateTime={date.toISOString()} title={date.toLocaleString()}>{messageTime.format(date)}</time>;
 }
 
-const Exchange = memo(function Exchange({ turn }: { turn: Turn }) {
+const Exchange = memo(function Exchange({ turn, stopping }: { turn: Turn; stopping: boolean }) {
   const running = turn.status === 'running';
   const reply = running ? '' : turn.blocks.flatMap(block => block.kind === 'text' ? [block.text] : []).join('\n\n');
   return <article>
@@ -57,13 +57,14 @@ const Exchange = memo(function Exchange({ turn }: { turn: Turn }) {
             <ChevronDown className="tool-toggle" size={15} aria-hidden="true" />
           </>}
         </summary>
-        <pre>{thought ? block.text : block.detail ?? 'Waiting for details…'}</pre>
+        <pre>{thought ? block.text : [block.input, block.detail || block.output].filter(Boolean).join('\n\n') || 'No details available.'}</pre>
       </details>;
     })}
+    {turn.notice && <p className="stop-note" role="status">{turn.notice}</p>}
     {turn.status === 'stopped' && <p className="stop-note" role="status">Stopped by you</p>}
     {turn.status === 'interrupted' && <p className="stop-note" role="alert">Connection lost. Partial reply preserved.</p>}
     <div className="result">
-      {running && <span>Generating…</span>}
+      {running && <span>{stopping ? 'Stopping…' : 'Generating…'}</span>}
       {reply && <CopyButton text={reply} label="Copy reply as Markdown" showLabel />}
       {turn.finishedAt !== undefined && <Timestamp at={turn.finishedAt} />}
     </div>
@@ -100,17 +101,17 @@ function History({ turns, live }: { turns: Turn[]; live: AgentView | null }) {
         {live && <>
           {live.text && <Markdown source={live.text} streaming={false} />}
           {live.permissionCancelled && <p className="stop-note">Permission request cancelled. Approvals are not yet supported.</p>}
-          {live.error && <p className="stop-note" role="alert">{live.error}</p>}
-          {!live.text && !live.error && <div className="empty" role="status">
+          {!turns.length && !live.text && !live.error && <div className="empty" role="status">
             <h2>{live.status === 'Ready' ? 'Session connected' : live.status}</h2>
-            <p>{live.status === 'Ready' ? 'Connection preview only. Sending messages is not enabled yet.' : 'You can write a draft while you wait.'}</p>
+            <p>{live.status === 'Ready' ? 'Send a message to start the conversation.' : 'You can write a draft while you wait.'}</p>
           </div>}
         </>}
         {!live && turns.length === 0 && <div className="empty">
           <h2>Simulated session</h2>
           <p>Send any message to play the selected sample. No files are read or commands run.</p>
         </div>}
-        {turns.map((turn, index) => <Exchange key={index} turn={turn} />)}
+        {turns.map((turn, index) => <Exchange key={index} turn={turn} stopping={live?.status === 'Stopping…' && index === turns.length - 1} />)}
+        {live?.error && turns.at(-1)?.status !== 'interrupted' && <p className="stop-note" role="alert">{live.error}</p>}
       </div>
     </div>
     {away && <button className="jump" aria-label="Back to bottom" onClick={toBottom}><ArrowDown size={16} /></button>}
@@ -121,14 +122,16 @@ function isImeKey(event: KeyboardEvent) {
   return event.isComposing || event.keyCode === 229;
 }
 
-export function Chat({ directory, agent, live, onEnd, onSettings }: {
+export function Chat({ directory, agent, connection, onEnd, onSettings }: {
   directory: string;
-  live: AgentView | null;
+  connection: ReturnType<typeof useAgent>;
   agent: string;
   onEnd: () => void;
   onSettings: () => void;
 }) {
-  const [turns, setTurns] = useState<Turn[]>([]);
+  const [mockTurns, setTurns] = useState<Turn[]>([]);
+  const live = connection.view;
+  const turns = live?.turns ?? mockTurns;
   const [sample, setSample] = useState<Sample>(samples[0]);
   const [draft, setDraft] = useState('');
   const field = useRef<HTMLTextAreaElement>(null);
@@ -140,7 +143,14 @@ export function Chat({ directory, agent, live, onEnd, onSettings }: {
   useEffect(() => () => playback.current?.(), []);
 
   function send() {
-    if (live || playback.current || !draft.trim()) return;
+    if (playback.current || !draft.trim()) return;
+    if (live) {
+      if (connection.prompt(draft)) {
+        setDraft('');
+        field.current?.focus();
+      }
+      return;
+    }
     const index = turns.length;
     setTurns([...turns, { prompt: draft, blocks: [], status: 'running', sentAt: performance.now() }]);
     setDraft('');
@@ -161,6 +171,11 @@ export function Chat({ directory, agent, live, onEnd, onSettings }: {
   }
 
   function stop() {
+    if (live) {
+      connection.stop();
+      field.current?.focus();
+      return;
+    }
     if (!playback.current) return;
     playback.current();
     playback.current = null;
@@ -188,20 +203,20 @@ export function Chat({ directory, agent, live, onEnd, onSettings }: {
           if (!event.repeat && !busy) send();
         }} />
       <div className="composer-bar">
-        {live ? <span className="draft-label">Draft only</span> : <label>Sample
+        {live ? <span /> : <label>Sample
           <select value={sample} disabled={busy} onChange={event => setSample(event.target.value as Sample)}>
             {samples.map(name => <option key={name}>{name}</option>)}
           </select>
         </label>}
         <button className="submit" title={busy ? 'Stop (Esc)' : 'Send (Enter)'} aria-label={busy ? 'Stop' : 'Send'}
-          disabled={!!live || (!busy && !draft.trim())} onClick={busy ? stop : send}>
+          disabled={busy ? !!live && live.status !== 'Working…' : !draft.trim() || (!!live && live.status !== 'Ready')} onClick={busy ? stop : send}>
           {busy ? <Square size={13} fill="currentColor" /> : <ArrowUp size={17} />}
         </button>
       </div>
     </div>
     <dialog ref={confirm} aria-labelledby="end-title">
       <h2 id="end-title">End this session?</h2>
-      <p>{busy && 'Playback will stop. '}Messages and drafts will be lost.</p>
+      <p>{busy && (live ? 'The agent will be stopped. ' : 'Playback will stop. ')}Messages and drafts will be lost.</p>
       <div>
         <button onClick={() => confirm.current?.close()}>Cancel</button>
         <button onClick={() => { confirm.current?.close(); onEnd(); }}>{busy ? 'Stop and End' : 'End Session'}</button>
