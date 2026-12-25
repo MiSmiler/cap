@@ -50,7 +50,7 @@ impl Settings {
         Ok(())
     }
 
-    fn proxy(&self) -> Result<Option<Url>> {
+    pub(crate) fn proxy(&self) -> Result<Option<Url>> {
         if !self.use_proxy {
             return Ok(None);
         }

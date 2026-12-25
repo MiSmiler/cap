@@ -1,0 +1,267 @@
+use crate::settings::{self, Settings};
+use agent_client_protocol::{
+    Agent, ByteStreams, Client,
+    schema::ProtocolVersion,
+    v1::{
+        ConnectionTo,
+        schema::{
+            ContentBlock, InitializeRequest, NewSessionRequest, RequestPermissionOutcome,
+            RequestPermissionRequest, RequestPermissionResponse, SessionId, SessionNotification,
+            SessionUpdate,
+        },
+    },
+};
+use serde::Serialize;
+use std::{
+    collections::HashMap,
+    env,
+    path::{Path, PathBuf},
+    process::Stdio,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tauri::ipc::Channel;
+use tokio::{process::Command, sync::oneshot, task::JoinHandle, time::timeout};
+use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Event {
+    Creating,
+    Ready,
+    Text { text: String },
+    PermissionCancelled,
+    Failed { message: &'static str },
+}
+
+type Publish = Arc<dyn Fn(Event) + Send + Sync>;
+
+// The SDK may dispatch a notification before the new-session future resumes.
+#[derive(Default)]
+struct Inbox {
+    session: Option<SessionId>,
+    pending: Vec<SessionNotification>,
+}
+
+impl Inbox {
+    fn receive(&mut self, notification: SessionNotification, publish: &Publish) {
+        let Some(id) = &self.session else {
+            self.pending.push(notification);
+            return;
+        };
+        if id == &notification.session_id
+            && let SessionUpdate::AgentMessageChunk(chunk) = notification.update
+            && let ContentBlock::Text(content) = chunk.content
+        {
+            publish(Event::Text { text: content.text });
+        }
+    }
+
+    fn ready(&mut self, id: SessionId, publish: &Publish) {
+        self.session = Some(id);
+        publish(Event::Ready);
+        for notification in std::mem::take(&mut self.pending) {
+            self.receive(notification, publish);
+        }
+    }
+}
+
+async fn protocol(
+    transport: impl agent_client_protocol::ConnectTo<Client> + 'static,
+    directory: PathBuf,
+    publish: Publish,
+) {
+    let inbox = Arc::new(Mutex::new(Inbox::default()));
+    let updates = inbox.clone();
+    let notify = publish.clone();
+    let permissions = publish.clone();
+    let mut failure = "ACP initialization failed. Check agy and your sign-in.";
+    let stage = &mut failure;
+    let send = publish.clone();
+    let _ = Client
+        .v1()
+        .on_receive_notification(
+            async move |notification: SessionNotification, _cx| {
+                updates.lock().unwrap().receive(notification, &notify);
+                Ok(())
+            },
+            agent_client_protocol::on_receive_notification!(),
+        )
+        .on_receive_request(
+            async move |_: RequestPermissionRequest, responder, _cx| {
+                permissions(Event::PermissionCancelled);
+                responder.respond(RequestPermissionResponse::new(
+                    RequestPermissionOutcome::Cancelled,
+                ))
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .connect_with(transport, async move |connection: ConnectionTo<Agent>| {
+            let Ok(init) = timeout(
+                Duration::from_secs(15),
+                connection
+                    .send_request(InitializeRequest::new(ProtocolVersion::V1))
+                    .block_task(),
+            )
+            .await
+            else {
+                *stage = "ACP initialization timed out.";
+                return Ok(());
+            };
+            if init?.protocol_version != ProtocolVersion::V1 {
+                *stage = "The agent does not support ACP v1.";
+                return Ok(());
+            }
+            *stage = "Could not create the ACP session. Check the folder and your sign-in.";
+            send(Event::Creating);
+            let Ok(result) = timeout(
+                Duration::from_secs(30),
+                connection
+                    .send_request(NewSessionRequest::new(directory))
+                    .block_task(),
+            )
+            .await
+            else {
+                *stage = "ACP session creation timed out.";
+                return Ok(());
+            };
+            let session = result?;
+            *stage = "The agent connection closed.";
+            inbox.lock().unwrap().ready(session.session_id, &send);
+            connection.incoming_closed().await;
+            Ok(())
+        })
+        .await;
+    // SDK errors can include command output or other sensitive agent data.
+    publish(Event::Failed { message: failure });
+}
+
+fn executable() -> Option<PathBuf> {
+    let path = env::var_os("PATH")?;
+    env::split_paths(&path)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(if cfg!(windows) { "agy.exe" } else { "agy" }))
+        .find(|path| path.is_file())
+}
+
+fn command(executable: &Path, directory: &Path, proxy: Option<&url::Url>) -> Command {
+    let mut cmd = Command::new(executable);
+    cmd.arg("acp")
+        .current_dir(directory)
+        .kill_on_drop(true)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    if let Some(proxy) = proxy {
+        let mut bypass = Vec::new();
+        for key in ["no_proxy", "NO_PROXY"] {
+            if let Ok(list) = env::var(key) {
+                for item in list.split([',', ' ', '\t']).filter(|s| !s.is_empty()) {
+                    if !bypass.iter().any(|entry| entry == item) {
+                        bypass.push(item.to_owned());
+                    }
+                }
+            }
+        }
+        for local in ["localhost", "127.0.0.1", "::1"] {
+            if !bypass.iter().any(|item| item == local) {
+                bypass.push(local.to_owned());
+            }
+        }
+        for key in ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"] {
+            cmd.env(key, proxy.as_str());
+        }
+        cmd.env("NO_PROXY", bypass.join(","))
+            .env("no_proxy", bypass.join(","));
+    }
+    cmd
+}
+
+struct Job {
+    close: oneshot::Sender<()>,
+    task: JoinHandle<()>,
+}
+
+impl Job {
+    async fn stop(self) {
+        let _ = self.close.send(());
+        let _ = self.task.await;
+    }
+}
+
+#[derive(Default)]
+pub struct Sessions(tokio::sync::Mutex<HashMap<u32, Job>>);
+
+impl Sessions {
+    pub fn shutdown(&self) {
+        tauri::async_runtime::block_on(async {
+            let mut jobs = self.0.lock().await;
+            for (_, job) in jobs.drain() {
+                job.stop().await;
+            }
+        });
+    }
+}
+
+#[tauri::command]
+pub async fn start_agent(
+    directory: String,
+    settings: Settings,
+    events: Channel<Event>,
+    sessions: tauri::State<'_, Sessions>,
+) -> Result<u32, String> {
+    let directory = PathBuf::from(directory);
+    if !directory.is_absolute() {
+        return Err("Choose an absolute working directory.".into());
+    }
+    let executable = executable()
+        .ok_or("Could not find agy on PATH. Install Antigravity CLI and restart Cap.")?;
+    let proxy = settings.proxy()?;
+    let mut jobs = sessions.0.lock().await;
+    let id = events.id();
+    if jobs.contains_key(&id) {
+        return Err("This session is already running.".into());
+    }
+    settings::check_proxy(settings).await?;
+    let mut child = command(&executable, &directory, proxy.as_ref())
+        .spawn()
+        .map_err(|_| "Could not start agy acp. Check the folder and executable permissions.")?;
+    let transport = ByteStreams::new(
+        child.stdin.take().unwrap().compat_write(),
+        child.stdout.take().unwrap().compat(),
+    );
+    let (close, closed) = oneshot::channel();
+    let task = tokio::spawn(async move {
+        let publish: Publish = Arc::new(move |event| {
+            let _ = events.send(event);
+        });
+        tokio::select! {
+            biased;
+            _ = closed => (),
+            _ = protocol(transport, directory, publish) => (),
+        }
+        // Closing the transport signals EOF. Bound the wait for an unresponsive agent.
+        if timeout(Duration::from_millis(500), child.wait())
+            .await
+            .is_err()
+        {
+            let _ = child.kill().await;
+        }
+    });
+    jobs.insert(id, Job { close, task });
+    Ok(id)
+}
+
+#[tauri::command]
+pub async fn end_agent(id: u32, sessions: tauri::State<'_, Sessions>) -> Result<(), ()> {
+    let mut jobs = sessions.0.lock().await;
+    if let Some(job) = jobs.remove(&id) {
+        job.stop().await;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

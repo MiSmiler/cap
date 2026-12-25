@@ -5,6 +5,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { ChevronDown, FolderOpen } from 'lucide-react';
 import './style.css';
 import { Chat } from './Chat';
+import { useAgent } from './agent';
 import { SettingsButton, SettingsDialog, applyAppearance, type Preferences } from './Settings';
 
 const agent = 'Antigravity';
@@ -12,18 +13,20 @@ const agent = 'Antigravity';
 function StartSession({ initialDirectory, settings, onStart }: {
   initialDirectory: string;
   settings: Preferences;
-  onStart: (directory: string) => void;
+  onStart: (directory: string, mock: boolean) => Promise<void>;
 }) {
+  const [mock, setMock] = useState(false);
   const [directory, setDirectory] = useState(initialDirectory);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [proxyError, setProxyError] = useState('');
-  useEffect(() => setProxyError(''), [settings]);
+  const [startError, setStartError] = useState('');
+  useEffect(() => setStartError(''), [settings]);
   const input = useRef<HTMLInputElement>(null);
 
   function updateDirectory(value: string) {
     setDirectory(value);
     setError('');
+    setStartError('');
   }
 
   async function browse() {
@@ -43,7 +46,7 @@ function StartSession({ initialDirectory, settings, onStart }: {
     if (busy || !directory.trim()) return;
     setBusy(true);
     setError('');
-    setProxyError('');
+    setStartError('');
     try {
       await invoke('validate_directory', { directory });
     } catch (reason) {
@@ -53,15 +56,11 @@ function StartSession({ initialDirectory, settings, onStart }: {
       return;
     }
     try {
-      if (settings.use_proxy && settings.check_proxy) {
-        await invoke('check_proxy', { settings });
-      }
+      await onStart(directory, mock);
     } catch (reason) {
-      setProxyError(typeof reason === 'string' ? reason : 'Could not check the proxy. Please try again.');
+      setStartError(typeof reason === 'string' ? reason : 'Could not start the session. Please try again.');
       setBusy(false);
-      return;
     }
-    onStart(directory);
   }
 
   return (
@@ -83,25 +82,34 @@ function StartSession({ initialDirectory, settings, onStart }: {
         <label htmlFor="agent">Agent</label>
         <div className="actions">
           <div className="agent">
-            <select id="agent"><option>{agent}</option></select>
+            <select id="agent" disabled={busy} value={mock ? 'mock' : 'agy'} onChange={event => {
+              setMock(event.target.value === 'mock');
+              setStartError('');
+            }}>
+              <option value="agy">{agent}</option>
+              {import.meta.env.DEV && <option value="mock">Mock</option>}
+            </select>
             <ChevronDown size={14} aria-hidden="true" />
           </div>
           <button className="primary" disabled={busy || !directory.trim()}>Start Session</button>
         </div>
-        {proxyError && <p className="proxy-error" role="alert">{proxyError}</p>}
+        {startError && <p className="start-error" role="alert">{startError}</p>}
       </form>
     </main>
   );
 }
 
-function App({ initial, lastDirectory, warning }: {
+function App({ initial, lastDirectory, warning, configLoaded }: {
   initial: Preferences;
+  configLoaded: boolean;
   lastDirectory: string;
   warning: string;
 }) {
+  const live = useAgent();
   const [directory, setDirectory] = useState(lastDirectory);
   const [inSession, setInSession] = useState(false);
   const [settings, setSettings] = useState(initial);
+  const [configured, setConfigured] = useState(configLoaded);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState(warning);
 
@@ -115,22 +123,35 @@ function App({ initial, lastDirectory, warning }: {
     return () => window.removeEventListener('keydown', shortcut);
   }, []);
 
-  function start(path: string) {
+  async function start(path: string, mock: boolean) {
+    if (!configured) throw 'Could not load proxy preferences. Fix Settings or restart Cap before starting a session.';
+    if (mock) {
+      if (settings.use_proxy && settings.check_proxy) await invoke('check_proxy', { settings });
+    } else {
+      await live.start(path, settings);
+    }
     setDirectory(path);
     setInSession(true);
     invoke('remember_directory', { directory: path }).catch(() => setNotice('Could not remember the working directory.'));
   }
 
+  async function end() {
+    if (!live.view || await live.end()) setInSession(false);
+  }
+
   return <>
     {inSession
-      ? <Chat directory={directory} agent={agent} onEnd={() => setInSession(false)} onSettings={() => setEditing(true)} />
+      ? <Chat directory={directory} agent={agent} live={live.view} onEnd={end} onSettings={() => setEditing(true)} />
       : <>
         <StartSession initialDirectory={directory} settings={settings} onStart={start} />
         <SettingsButton onOpen={() => setEditing(true)} />
       </>}
     {notice && <div className="notice" role="alert">{notice}<button onClick={() => setNotice('')}>Dismiss</button></div>}
     {editing && <SettingsDialog initial={settings} onClose={saved => {
-      if (saved) setSettings(saved);
+      if (saved) {
+        setSettings(saved);
+        setConfigured(true);
+      }
       setEditing(false);
     }} />}
   </>;
@@ -146,7 +167,7 @@ async function launch() {
   applyAppearance(initial);
   const warning = [config, state].flatMap(result => result.status === 'rejected'
     ? [typeof result.reason === 'string' ? result.reason : 'Could not load preferences.'] : []).join(' ');
-  createRoot(document.getElementById('root')!).render(<App initial={initial} warning={warning}
+  createRoot(document.getElementById('root')!).render(<App initial={initial} warning={warning} configLoaded={config.status === 'fulfilled'}
     lastDirectory={state.status === 'fulfilled' ? state.value.last_directory : ''} />);
 }
 

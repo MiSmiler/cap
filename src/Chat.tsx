@@ -4,6 +4,7 @@ import { CopyButton, Markdown } from './Markdown';
 import { play, samples, type Sample } from './mock';
 import { applyEvent, type SessionEvent, type Turn } from './session';
 import { SettingsButton } from './Settings';
+import type { AgentView } from './agent';
 import './chat.css';
 
 const toolIcons = { running: LoaderCircle, done: Check, failed: X, stopped: CircleAlert, unknown: CircleAlert };
@@ -69,7 +70,7 @@ const Exchange = memo(function Exchange({ turn }: { turn: Turn }) {
   </article>;
 });
 
-function History({ turns }: { turns: Turn[] }) {
+function History({ turns, live }: { turns: Turn[]; live: AgentView | null }) {
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const following = useRef(true);
@@ -96,7 +97,16 @@ function History({ turns }: { turns: Turn[] }) {
       setAway(!following.current);
     }}>
       <div className="column transcript" ref={content}>
-        {turns.length === 0 && <div className="empty">
+        {live && <>
+          {live.text && <Markdown source={live.text} streaming={false} />}
+          {live.permissionCancelled && <p className="stop-note">Permission request cancelled. Approvals are not yet supported.</p>}
+          {live.error && <p className="stop-note" role="alert">{live.error}</p>}
+          {!live.text && !live.error && <div className="empty" role="status">
+            <h2>{live.status === 'Ready' ? 'Session connected' : live.status}</h2>
+            <p>{live.status === 'Ready' ? 'Connection preview only. Sending messages is not enabled yet.' : 'You can write a draft while you wait.'}</p>
+          </div>}
+        </>}
+        {!live && turns.length === 0 && <div className="empty">
           <h2>Simulated session</h2>
           <p>Send any message to play the selected sample. No files are read or commands run.</p>
         </div>}
@@ -111,8 +121,9 @@ function isImeKey(event: KeyboardEvent) {
   return event.isComposing || event.keyCode === 229;
 }
 
-export function Chat({ directory, agent, onEnd, onSettings }: {
+export function Chat({ directory, agent, live, onEnd, onSettings }: {
   directory: string;
+  live: AgentView | null;
   agent: string;
   onEnd: () => void;
   onSettings: () => void;
@@ -129,7 +140,7 @@ export function Chat({ directory, agent, onEnd, onSettings }: {
   useEffect(() => () => playback.current?.(), []);
 
   function send() {
-    if (playback.current || !draft.trim()) return;
+    if (live || playback.current || !draft.trim()) return;
     const index = turns.length;
     setTurns([...turns, { prompt: draft, blocks: [], status: 'running', sentAt: performance.now() }]);
     setDraft('');
@@ -162,12 +173,12 @@ export function Chat({ directory, agent, onEnd, onSettings }: {
   }}>
     <header>
       <strong title={directory}>{folder}</strong>
-      <span>{agent}</span>
-      <span className="mock-label">Mock</span>
+      <span>{live ? agent : 'Simulated'}</span>
+      <span className="session-status">{live?.status ?? 'Mock'}</span>
       <SettingsButton onOpen={onSettings} />
-      <button onClick={() => turns.length || draft ? confirm.current?.showModal() : onEnd()}>End Session</button>
+      <button disabled={live?.status === 'Closing…'} onClick={() => turns.length || draft ? confirm.current?.showModal() : onEnd()}>End Session</button>
     </header>
-    <History turns={turns} />
+    <History turns={turns} live={live} />
     <div className="column composer">
       <textarea ref={field} rows={2} autoFocus placeholder="Message…" aria-label="Message"
         value={draft} onChange={event => setDraft(event.target.value)}
@@ -177,13 +188,13 @@ export function Chat({ directory, agent, onEnd, onSettings }: {
           if (!event.repeat && !busy) send();
         }} />
       <div className="composer-bar">
-        <label>Sample
+        {live ? <span className="draft-label">Draft only</span> : <label>Sample
           <select value={sample} disabled={busy} onChange={event => setSample(event.target.value as Sample)}>
             {samples.map(name => <option key={name}>{name}</option>)}
           </select>
-        </label>
+        </label>}
         <button className="submit" title={busy ? 'Stop (Esc)' : 'Send (Enter)'} aria-label={busy ? 'Stop' : 'Send'}
-          disabled={!busy && !draft.trim()} onClick={busy ? stop : send}>
+          disabled={!!live || (!busy && !draft.trim())} onClick={busy ? stop : send}>
           {busy ? <Square size={13} fill="currentColor" /> : <ArrowUp size={17} />}
         </button>
       </div>
@@ -193,7 +204,7 @@ export function Chat({ directory, agent, onEnd, onSettings }: {
       <p>{busy && 'Playback will stop. '}Messages and drafts will be lost.</p>
       <div>
         <button onClick={() => confirm.current?.close()}>Cancel</button>
-        <button onClick={onEnd}>{busy ? 'Stop and End' : 'End Session'}</button>
+        <button onClick={() => { confirm.current?.close(); onEnd(); }}>{busy ? 'Stop and End' : 'End Session'}</button>
       </div>
     </dialog>
   </div>;

@@ -1,6 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agent;
 mod settings;
+
+use tauri::Manager;
 
 use std::path::Path;
 
@@ -29,10 +32,23 @@ async fn validate_directory(directory: String) -> Result<(), &'static str> {
 
 fn main() {
     tauri::Builder::default()
+        .manage(agent::Sessions::default())
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                window.state::<agent::Sessions>().shutdown();
+            }
+        })
+        .on_page_load(|webview, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                webview.state::<agent::Sessions>().shutdown();
+            }
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             validate_directory,
+            agent::start_agent,
+            agent::end_agent,
             settings::load_settings,
             settings::check_proxy,
             settings::save_settings,
