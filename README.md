@@ -29,4 +29,16 @@ cargo test --manifest-path src-tauri/Cargo.toml --locked
 cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
 ```
 
+## Visual checks
+
+On Windows with Edge, Python 3.10+ and `python -m pip install playwright`, run `pnpm visual` for all groups or use `pnpm visual --help` for options. For example:
+
+```sh
+pnpm visual launcher tabs menus --batch before
+pnpm visual launcher tabs menus --batch after
+pnpm visual dialogs session --theme dark --width 420 --scale 2
+```
+
+Each run starts a private Vite server and a fresh browser with synthetic IPC, settings and session data. No desktop process or sign-in is required. Inspect the window and detail PNGs under `.scratch/visual/<batch>/` (default: `latest`). Matching names are overwritten. Keep comparison batches separate and delete disposable batches when done. This is not a pixel-diff test or a substitute for native WebView2 checks.
+
 `pnpm build` checks TypeScript and builds the frontend only. To smoke-test the desktop app, enter a missing path, correct it to an absolute path containing spaces, cancel Browse, then start a session. Check the displayed path and repeat with another folder.
