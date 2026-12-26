@@ -62,6 +62,7 @@ fn main() {
             validate_directory,
             quit_app,
             agent::start_agent,
+            agent::load_session,
             agent::end_agent,
             agent::send_prompt,
             agent::cancel_prompt,

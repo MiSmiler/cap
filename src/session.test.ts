@@ -1,5 +1,24 @@
 import { expect, test } from 'vitest';
-import { applyEvent, type SessionEvent, type Turn } from './session';
+import { applyEvent, replay as restore, type SessionEvent, type Turn } from './session';
+
+test('history reconstructs exchanges and tool updates without live clocks or pending actions', () => {
+  const turns = restore([
+    { kind: 'user', text: 'Re', messageId: '1' }, { kind: 'user', text: 'view', messageId: '1' },
+    { kind: 'agent', event: { kind: 'thought', text: 'Plan' } },
+    { kind: 'agent', event: { kind: 'update', id: 'a', changes: { title: 'Read' } } },
+    { kind: 'agent', event: { kind: 'update', id: 'a', changes: { status: 'done' } } },
+    { kind: 'agent', event: { kind: 'text', text: 'OK' } },
+    { kind: 'user', text: 'Again' },
+    { kind: 'agent', event: { kind: 'update', id: 'b', changes: { title: 'Run' } } },
+  ]);
+  expect(turns).toMatchObject([
+    { prompt: 'Review', status: 'done', blocks: [{ kind: 'thought' }, { title: 'Read', status: 'done' }, { text: 'OK' }] },
+    { prompt: 'Again', status: 'done', blocks: [{ title: 'Run', status: 'unknown' }] },
+  ]);
+  expect(turns[0].sentAt).toBeUndefined();
+  expect(turns[0].finishedAt).toBeUndefined();
+  expect(restore([])).toEqual([]);
+});
 
 function replay(...events: SessionEvent[]) {
   return events.reduce<Turn>((turn, event, index) => applyEvent(turn, event, index * 500), { prompt: 'Review', blocks: [], status: 'running', sentAt: 0 });

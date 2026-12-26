@@ -41,13 +41,13 @@ const Exchange = memo(function Exchange({ turn, stopping }: { turn: Turn; stoppi
   const waiting = !stopping && !!permissionKeys(turn);
   const reply = running ? '' : turn.blocks.flatMap(block => block.kind === 'text' ? [block.text] : []).join('\n\n');
   return <article>
-    <div className="user-message">
+    {turn.prompt && <div className="user-message">
       <div className="prompt">{turn.prompt}</div>
       <div className="prompt-meta">
         <CopyButton text={turn.prompt} label="Copy message" showLabel />
-        <Timestamp at={turn.sentAt} />
+        {turn.sentAt !== undefined && <Timestamp at={turn.sentAt} />}
       </div>
-    </div>
+    </div>}
     {turn.blocks.map((block, index) => {
       if (block.kind === 'text') {
         return <Markdown key={index} source={block.text} streaming={running && index === turn.blocks.length - 1} />;
@@ -64,7 +64,7 @@ const Exchange = memo(function Exchange({ turn, stopping }: { turn: Turn; stoppi
           {thought ? 'Thinking' : <>
             <span className="tool-title" title={status ?? undefined}>{block.title}</span>
             <span className="tool-status">{status}</span>
-            <Elapsed startedAt={block.startedAt} endedAt={block.endedAt} />
+            {turn.sentAt !== undefined && <Elapsed startedAt={block.startedAt} endedAt={block.endedAt} />}
             <ChevronDown className="tool-toggle" size={15} aria-hidden="true" />
           </>}
         </summary>

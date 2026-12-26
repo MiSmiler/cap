@@ -1,10 +1,16 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { applyEvent, type SessionEvent, type Turn } from './session';
+import { applyEvent, replay, type HistoryItem, type SessionEvent, type Turn } from './session';
 import type { Preferences } from './Settings';
 
+export type SessionEntry = { id: string; title?: string | null; updatedAt?: string | null };
+
 type AgentEvent =
-  | { kind: 'creating' | 'ready' | 'permissionCancelled' }
+  | { kind: 'creating' | 'permissionCancelled' }
+  | { kind: 'ready'; id: string }
+  | { kind: 'sessions'; entries: SessionEntry[] }
+  | { kind: 'loadFailed'; message: string }
+  | { kind: 'history'; items: HistoryItem[] }
   | { kind: 'title'; title: string }
   | { kind: 'text'; text: string }
   | { kind: 'turn'; turn: number; event: SessionEvent }
@@ -15,6 +21,9 @@ export type AgentView = {
   turns: Turn[];
   text: string;
   error?: string;
+  sessionId?: string;
+  entries?: SessionEntry[];
+  loading?: string;
   permissionCancelled?: boolean;
   title?: string;
 };
@@ -23,7 +32,10 @@ function update(view: AgentView, event: AgentEvent, now: number): AgentView {
   switch (event.kind) {
     case 'title': return { ...view, title: event.title.trim() };
     case 'creating': return { ...view, status: 'Creating session…' };
-    case 'ready': return { ...view, status: 'Ready' };
+    case 'sessions': return { ...view, entries: event.entries };
+    case 'loadFailed': return { ...view, loading: undefined, error: event.message };
+    case 'history': return { ...view, turns: replay(event.items) };
+    case 'ready': return { ...view, status: 'Ready', sessionId: event.id, entries: undefined, loading: undefined };
     case 'text': return { ...view, text: view.text + event.text };
     case 'permissionCancelled': return { ...view, permissionCancelled: true };
     case 'turn': {
@@ -39,7 +51,7 @@ function update(view: AgentView, event: AgentEvent, now: number): AgentView {
       if (last?.status === 'running') {
         turns[turns.length - 1] = applyEvent(last, { kind: 'finish', result: 'interrupted' }, now);
       }
-      return { ...view, turns, status: 'Disconnected', error: event.message };
+      return { ...view, turns, status: 'Disconnected', loading: undefined, error: event.message };
     }
   }
 }
@@ -49,24 +61,30 @@ export function useAgent() {
   const [view, setView] = useState<AgentView | null>(null);
   const active = useRef<number | null>(null);
 
-  useLayoutEffect(() => () => {
+  function disconnect() {
     const events = current.current;
     current.current = null;
     if (events) void invoke('end_agent', { id: events.id }).catch(() => console.error('Could not close agent.'));
-  }, []);
+  }
+  useLayoutEffect(() => disconnect, []);
 
-  async function start(directory: string, settings: Preferences | null, mock: boolean, onReady: () => void) {
+  async function start(directory: string, settings: Preferences | null, mock: boolean, onReady: () => void, resume = false) {
     const previous = current.current;
     const events = new Channel<AgentEvent>();
     current.current = events;
     active.current = null;
     setView({ status: 'Initializing…', text: '', turns: [] });
+    let connected = false;
     events.onmessage = event => {
       if (current.current !== events) return;
       if (event.kind === 'failed' || (event.kind === 'turn' && event.turn === active.current && event.event.kind === 'finish')) {
         active.current = null;
       }
-      if (event.kind === 'ready') onReady();
+      if (event.kind === 'ready') {
+        connected = true;
+        onReady();
+      }
+      if (event.kind === 'failed' && resume && !connected) disconnect();
       const now = performance.now();
       setView(prev => prev && update(prev, event, now));
     };
@@ -83,7 +101,7 @@ export function useAgent() {
         onReady();
         return;
       }
-      await invoke('start_agent', { directory, settings, events });
+      await invoke('start_agent', { directory, settings, events, resume });
       if (current.current !== events) await invoke('end_agent', { id: events.id });
     } catch (error) {
       if (current.current !== events) return;
@@ -91,6 +109,16 @@ export function useAgent() {
       const message = typeof error === 'string' ? error : error instanceof Error ? error.message : 'Could not start the session.';
       setView({ status: 'Disconnected', error: message, text: '', turns: [] });
     }
+  }
+
+  function load(entry: SessionEntry) {
+    const events = current.current;
+    if (!events || !view?.entries || view.loading || view.status === 'Disconnected') return;
+    setView({ ...view, loading: entry.id, title: entry.title?.trim(), error: undefined });
+    invoke('load_session', { id: events.id, sessionId: entry.id }).catch(() => {
+      if (current.current !== events) return;
+      setView(prev => prev && update(prev, { kind: 'failed', message: 'Could not contact the agent. Reconnect to try again.' }, 0));
+    });
   }
 
   function prompt(text: string) {
@@ -131,5 +159,5 @@ export function useAgent() {
     await invoke('choose_permission', { id: events.id, key, option });
   }
 
-  return { view, start, choose, prompt, stop };
+  return { view, start, load, disconnect, choose, prompt, stop };
 }

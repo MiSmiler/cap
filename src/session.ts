@@ -23,9 +23,38 @@ export type Turn = {
   blocks: Block[];
   status: 'running' | 'done' | 'stopped' | 'interrupted' | 'failed';
   notice?: string;
-  sentAt: number;
+  sentAt?: number;
   finishedAt?: number;
 };
+
+export type HistoryItem = { kind: 'user'; text: string; messageId?: string | null }
+  | { kind: 'agent'; event: Extract<SessionEvent, { kind: 'text' | 'thought' | 'update' }> };
+
+// ACP replay does not supply local clocks or reopen old permissions.
+export function replay(items: HistoryItem[]): Turn[] {
+  const turns: Turn[] = [];
+  let current: Turn | undefined;
+  let userId: string | null | undefined;
+  function finish() {
+    if (!current) return;
+    const completed = applyEvent(current, { kind: 'finish', result: 'done' }, 0);
+    turns.push({ ...completed, finishedAt: undefined });
+  }
+  for (const item of items) {
+    if (item.kind === 'user') {
+      if (!current || current.blocks.length || item.messageId !== userId) {
+        finish();
+        current = { prompt: '', blocks: [], status: 'running' };
+      }
+      current.prompt += item.text;
+      userId = item.messageId;
+    } else {
+      current = applyEvent(current ?? { prompt: '', blocks: [], status: 'running' }, item.event, 0);
+    }
+  }
+  finish();
+  return turns;
+}
 
 export function applyEvent(turn: Turn, event: SessionEvent, now: number): Turn {
   if (turn.status !== 'running') return turn;

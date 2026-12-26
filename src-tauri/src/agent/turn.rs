@@ -9,6 +9,7 @@ use tokio::sync::{mpsc, oneshot};
 
 pub(super) enum Action {
     Close,
+    Load(SessionId),
     Choose {
         key: u64,
         option: String,

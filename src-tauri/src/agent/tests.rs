@@ -53,7 +53,7 @@ impl Peer {
         serde_json::from_str(&self.lines.next_line().await.unwrap().unwrap()).unwrap()
     }
 
-    async fn running() -> Self {
+    fn connect(slot: Arc<history::Slot>) -> Self {
         let (client, peer) = duplex(16384);
         let (read, write) = split(client);
         let transport = ByteStreams::new(write.compat_write(), read.compat());
@@ -66,14 +66,19 @@ impl Peer {
                 let _ = tx.send(event);
             }),
             receiver,
+            slot,
         ));
         let (reader, writer) = split(peer);
-        let mut peer = Self {
+        Self {
             actions,
             events,
             lines: BufReader::new(reader).lines(),
             writer,
-        };
+        }
+    }
+
+    async fn running() -> Self {
+        let mut peer = Self::connect(Arc::default());
         for result in [
             json!({"protocolVersion":1,"agentCapabilities":{}}),
             json!({"sessionId":"same"}),
@@ -83,7 +88,10 @@ impl Peer {
                 .await;
         }
         assert_eq!(peer.events.recv().await, Some(Event::Creating));
-        assert_eq!(peer.events.recv().await, Some(Event::Ready));
+        assert_eq!(
+            peer.events.recv().await,
+            Some(Event::Ready { id: "same".into() })
+        );
         let (accepted, ack) = oneshot::channel();
         peer.actions
             .send(Action::Prompt {
@@ -222,6 +230,57 @@ async fn isolates_identical_ids_and_expires_replaced_and_finished_requests() {
 }
 
 #[tokio::test]
+async fn lists_scoped_sessions_retries_and_continues_on_the_same_connection() {
+    timeout(Duration::from_secs(4), async {
+        let registry = history::Registry::default();
+        let other = history::Slot::new(registry.clone(), false);
+        let id: SessionId = "old".into();
+        let mut peer = Peer::connect(Arc::new(history::Slot::new(registry.clone(), true)));
+        let init = peer.read().await;
+        peer.send(json!({"jsonrpc":"2.0","id":init["id"],"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"list":{}}}}})).await;
+        let cwd = env::temp_dir();
+        let list = peer.read().await;
+        assert_eq!(list["method"], "session/list");
+        assert_eq!(list["params"]["cwd"], json!(cwd));
+        peer.send(json!({"jsonrpc":"2.0","id":list["id"],"result":{"sessions":[{"sessionId":"elsewhere","cwd":cwd.join("other")}],"nextCursor":"next"}})).await;
+        let more = peer.read().await;
+        assert_eq!(more["params"]["cursor"], "next");
+        peer.send(json!({"jsonrpc":"2.0","id":more["id"],"result":{"sessions":[{"sessionId":"old","cwd":cwd,"title":"Old"}]}})).await;
+        assert!(matches!(peer.events.recv().await, Some(Event::Sessions { entries }) if entries.len() == 1));
+        assert!(other.claim(&id));
+        peer.actions.send(Action::Load(id.clone())).await.unwrap();
+        assert!(matches!(peer.events.recv().await, Some(Event::LoadFailed { .. })));
+        drop(other);
+        for attempt in 0..2 {
+            peer.actions.send(Action::Load(id.clone())).await.unwrap();
+            let load = peer.read().await;
+            assert_eq!(load["method"], "session/load");
+            assert_eq!(load["params"]["sessionId"], "old");
+            assert!(!history::Slot::new(registry.clone(), true).claim(&id));
+            for kind in ["user_message_chunk", "agent_message_chunk"] {
+                peer.send(json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"old","update":{"sessionUpdate":kind,"content":{"type":"text","text":"test"}}}})).await;
+            }
+            if attempt == 0 {
+                peer.send(json!({"jsonrpc":"2.0","id":load["id"],"error":{"code":-32603,"message":"failed"}})).await;
+                assert!(matches!(peer.events.recv().await, Some(Event::LoadFailed { .. })));
+            } else {
+                peer.send(json!({"jsonrpc":"2.0","id":load["id"],"result":{}})).await;
+            }
+        }
+        assert!(matches!(peer.events.recv().await, Some(Event::History { items }) if matches!(items.as_slice(), [history::Item::User {..}, history::Item::Agent {..}])));
+        assert_eq!(peer.events.recv().await, Some(Event::Ready { id }));
+        let (accepted, ack) = oneshot::channel();
+        peer.actions.send(Action::Prompt { turn: 1, text: "Continue".into(), accepted }).await.unwrap();
+        assert!(ack.await.unwrap());
+        let prompt = peer.read().await;
+        assert_eq!(prompt["method"], "session/prompt");
+        assert_eq!(prompt["params"]["sessionId"], "old");
+        peer.actions.send(Action::Cancel { turn: 1 }).await.unwrap();
+        assert_eq!(peer.read().await["method"], "session/cancel");
+    }).await.unwrap();
+}
+
+#[tokio::test]
 async fn handles_immediate_updates_permissions_and_repeated_prompts() {
     let (client, peer) = duplex(16384);
     let (read, write) = split(client);
@@ -236,6 +295,7 @@ async fn handles_immediate_updates_permissions_and_repeated_prompts() {
             let _ = tx.send(event);
         }),
         receiver,
+        Arc::default(),
     ));
     timeout(Duration::from_secs(3), async {
         let (reader, mut writer) = split(peer);
@@ -261,7 +321,7 @@ async fn handles_immediate_updates_permissions_and_repeated_prompts() {
         for _ in 0..3 { received.push(events.recv().await.unwrap()); }
         assert!(received.contains(&Event::PermissionCancelled));
         received.retain(|event| *event != Event::PermissionCancelled);
-        assert_eq!(received, [Event::Ready, Event::Text { text: "hello".into() }]);
+        assert_eq!(received, [Event::Ready { id: "test".into() }, Event::Text { text: "hello".into() }]);
         for turn in 0..4 {
             let (accepted, ack) = oneshot::channel();
             actions.send(Action::Prompt { turn, text: format!("Question {turn}"), accepted }).await.unwrap();

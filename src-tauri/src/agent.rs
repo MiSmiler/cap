@@ -1,4 +1,5 @@
 mod approval;
+mod history;
 mod turn;
 
 use crate::settings::{self, Settings};
@@ -36,7 +37,10 @@ use turn::{Action, Delta};
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Event {
     Creating,
-    Ready,
+    Ready { id: SessionId },
+    Sessions { entries: Vec<history::Entry> },
+    History { items: Vec<history::Item> },
+    LoadFailed { message: &'static str },
     Text { text: String },
     Turn { turn: u32, event: Delta },
     PermissionCancelled,
@@ -94,8 +98,8 @@ impl Inbox {
     }
 
     fn ready(&mut self, id: SessionId, publish: &Publish) {
-        self.session = Some(id);
-        publish(Event::Ready);
+        self.session = Some(id.clone());
+        publish(Event::Ready { id });
         for notification in std::mem::take(&mut self.pending) {
             self.receive(notification, publish);
         }
@@ -106,7 +110,8 @@ async fn protocol(
     transport: impl agent_client_protocol::ConnectTo<Client> + 'static,
     directory: PathBuf,
     publish: Publish,
-    actions: mpsc::Receiver<Action>,
+    mut actions: mpsc::Receiver<Action>,
+    slot: Arc<history::Slot>,
 ) {
     let inbox = Arc::new(Mutex::new(Inbox::default()));
     let updates = inbox.clone();
@@ -148,30 +153,57 @@ async fn protocol(
                 *stage = "ACP initialization timed out.";
                 return Ok(());
             };
-            if init?.protocol_version != ProtocolVersion::V1 {
+            let init = init?;
+            if init.protocol_version != ProtocolVersion::V1 {
                 *stage = "The agent does not support ACP v1.";
                 return Ok(());
             }
-            *stage = "Could not create the ACP session. Check the folder and your sign-in.";
-            send(Event::Creating);
-            let Ok(result) = timeout(
-                Duration::from_secs(30),
-                connection
-                    .send_request(NewSessionRequest::new(directory))
-                    .block_task(),
-            )
-            .await
-            else {
-                *stage = "ACP session creation timed out.";
-                return Ok(());
+            let id = if slot.resume {
+                if !init.agent_capabilities.load_session
+                    || init.agent_capabilities.session_capabilities.list.is_none()
+                {
+                    *stage = "This agent does not support listing and loading sessions.";
+                    return Ok(());
+                }
+                match history::select(&connection, &directory, &slot, &inbox, &send, &mut actions)
+                    .await
+                {
+                    Ok(id) => id,
+                    Err(message) => {
+                        *stage = message;
+                        return Ok(());
+                    }
+                }
+            } else {
+                *stage = "Could not create the ACP session. Check the folder and your sign-in.";
+                send(Event::Creating);
+                let Ok(result) = timeout(
+                    Duration::from_secs(30),
+                    connection
+                        .send_request(NewSessionRequest::new(directory))
+                        .block_task(),
+                )
+                .await
+                else {
+                    *stage = "ACP session creation timed out.";
+                    return Ok(());
+                };
+                let id = result?.session_id;
+                if !slot.claim(&id) {
+                    *stage = "This session is already open.";
+                    return Ok(());
+                }
+                id
             };
-            let session = result?;
             *stage = "The agent connection closed.";
-            inbox
-                .lock()
-                .unwrap()
-                .ready(session.session_id.clone(), &send);
-            turn::run(connection, session.session_id, &inbox, &send, actions).await
+            {
+                let mut inbox = inbox.lock().unwrap();
+                if slot.resume {
+                    inbox.replay(&id, &send);
+                }
+                inbox.ready(id.clone(), &send);
+            }
+            turn::run(connection, id, &inbox, &send, actions).await
         })
         .await;
     // SDK errors can include command output or other sensitive agent data.
@@ -222,6 +254,7 @@ fn command(executable: &Path, directory: &Path, proxy: Option<&url::Url>) -> Com
 }
 
 struct Job {
+    _slot: Arc<history::Slot>,
     actions: mpsc::Sender<Action>,
     close: oneshot::Sender<()>,
     task: JoinHandle<()>,
@@ -242,7 +275,7 @@ impl Job {
 }
 
 #[derive(Default)]
-pub struct Sessions(tokio::sync::Mutex<HashMap<u32, Job>>);
+pub struct Sessions(tokio::sync::Mutex<HashMap<u32, Job>>, history::Registry);
 
 impl Sessions {
     pub fn shutdown(&self) {
@@ -264,6 +297,7 @@ pub async fn start_agent(
     directory: String,
     settings: Settings,
     events: Channel<Event>,
+    resume: Option<bool>,
     sessions: tauri::State<'_, Sessions>,
 ) -> Result<u32, String> {
     let directory = PathBuf::from(directory);
@@ -288,6 +322,11 @@ pub async fn start_agent(
     );
     let (close, closed) = oneshot::channel();
     let (actions, receiver) = mpsc::channel(4);
+    let slot = Arc::new(history::Slot::new(
+        sessions.1.clone(),
+        resume.unwrap_or_default(),
+    ));
+    let active_slot = slot.clone();
     let task = tokio::spawn(async move {
         let publish: Publish = Arc::new(move |event| {
             let _ = events.send(event);
@@ -295,7 +334,7 @@ pub async fn start_agent(
         tokio::select! {
             biased;
             _ = closed => (),
-            _ = protocol(transport, directory, publish, receiver) => (),
+            _ = protocol(transport, directory, publish, receiver, active_slot) => (),
         }
         // Closing the transport signals EOF. Bound the wait for an unresponsive agent.
         if timeout(Duration::from_millis(500), child.wait())
@@ -308,6 +347,7 @@ pub async fn start_agent(
     jobs.insert(
         id,
         Job {
+            _slot: slot,
             close,
             task,
             actions,
@@ -324,6 +364,15 @@ impl Sessions {
             .try_send(action)
             .map_err(|_| "Agent is unavailable.")
     }
+}
+
+#[tauri::command]
+pub async fn load_session(
+    id: u32,
+    session_id: String,
+    sessions: tauri::State<'_, Sessions>,
+) -> Result<(), &'static str> {
+    sessions.dispatch(id, Action::Load(session_id.into())).await
 }
 
 #[tauri::command]
