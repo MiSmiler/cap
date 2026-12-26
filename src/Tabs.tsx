@@ -3,7 +3,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { Copy, Minus, Plus, Square, X } from 'lucide-react';
-import { useModal } from './useModal';
+import { Confirm } from './Confirm';
 import './tabs.css';
 
 export const OpenSessions = createContext(new Map<string, () => void>());
@@ -35,19 +35,17 @@ function Panel({ id, active, update, children }: {
 }
 
 function Confirmation({ target, tabs, cancel, close }: { target: Target; tabs: Tab[]; cancel: () => void; close: () => void }) {
-  const dialog = useModal();
   const tasks = tabs.filter(busy).length;
   const drafts = tabs.filter(tab => tab.draft).length;
   const sessions = tabs.filter(atRisk).length;
   const approvals = tabs.filter(tab => tab.status === 'Permission required').length;
-  return <dialog className="closing" ref={dialog} aria-labelledby="close-title" onCancel={cancel}>
-    <h2 id="close-title">{target === 'window' ? 'Quit Cap?' : 'Close tab?'}</h2>
+  return <Confirm title={target === 'window' ? 'Quit Cap?' : 'Close tab?'} cancel={cancel} confirm={close}
+    action={tasks > 0 ? 'Stop and Close' : target === 'window' ? 'Quit Cap' : 'Close Tab'}>
     <p>{target === 'window' ? `${sessions} ${sessions === 1 ? 'session' : 'sessions'}` : tabs[0].title}
       {` · ${tasks} active · ${drafts} ${drafts === 1 ? 'draft' : 'drafts'}`}
       {approvals > 0 && ` · ${approvals} awaiting permission`}</p>
     <p>{tasks > 0 && 'Active tasks will be stopped. '}{drafts > 0 && 'Unsent drafts will be discarded.'}</p>
-    <div><button onClick={cancel}>Cancel</button><button onClick={close}>{tasks > 0 ? 'Stop and Close' : 'Close'}</button></div>
-  </dialog>;
+  </Confirm>;
 }
 
 // WebView2 disables native zoom shortcuts along with browser reload shortcuts.

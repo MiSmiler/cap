@@ -103,7 +103,6 @@ export function SettingsDialog({ initial, onClose }: {
         <p>Block startup if the proxy port is unreachable.</p>
         {error && <p role="alert">{error}</p>}
         <footer>
-          <button type="button" onClick={cancel}>Cancel</button>
           <button className="primary">Save</button>
         </footer>
       </fieldset>

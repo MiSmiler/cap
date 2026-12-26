@@ -42,6 +42,9 @@ function DirectoryPicker({ initial, select, cancel }: {
   return <dialog ref={dialog} className="folder-picker" aria-label="Working directory" onCancel={cancel}
     onClick={event => { if (event.target === event.currentTarget) cancel(); }}>
     <form onSubmit={event => { event.preventDefault(); void choose(path.trim()); }}>
+      <header className="dialog-title"><h2>Working directory</h2>
+        <button type="button" className="icon" aria-label="Close folder picker" onClick={cancel}><X size={16} /></button>
+      </header>
       <div className="directory">
         <input ref={input} aria-label="Working directory" autoComplete="off" spellCheck={false} placeholder="Enter a folder path"
           value={path} readOnly={busy} aria-invalid={!!error} onChange={event => { setPath(event.target.value); setError(''); }} />
@@ -60,7 +63,6 @@ function DirectoryPicker({ initial, select, cancel }: {
         </div>)}
       </div>}
       <div className="folder-actions">
-        <button type="button" onClick={cancel}>Cancel</button>
         <button className="primary" disabled={busy || !path.trim()}>Select</button>
       </div>
     </form>
