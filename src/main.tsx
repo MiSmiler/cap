@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
 import './style.css';
 import { Chat } from './Chat';
-import { Launcher } from './Launcher';
+import { Launcher, RecentFolders } from './Launcher';
 import { useAgent } from './agent';
 import { Tabs, type Setup, type Summary } from './Tabs';
 import { SettingsDialog, applyAppearance, type Preferences } from './Settings';
@@ -24,22 +24,25 @@ function Session({ setup, configure, settings, configured, remember, report, ope
     : <Launcher setup={setup} configure={configure} start={start} openSettings={openSettings} />;
 }
 
-function App({ initial, lastDirectory, warning, configLoaded }: {
-  initial: Preferences; configLoaded: boolean; lastDirectory: string; warning: string;
+function App({ initial, recent, warning, configLoaded }: {
+  initial: Preferences; configLoaded: boolean; recent: string[]; warning: string;
 }) {
   const [settings, setSettings] = useState(initial);
   const [configured, setConfigured] = useState(configLoaded);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState(warning);
-  function remember(path: string) {
-    invoke('remember_directory', { directory: path }).catch(() => setNotice('Could not remember the working directory.'));
+  const [paths, setPaths] = useState(recent);
+  function remember(directory: string, remove = false) {
+    invoke<string[]>('remember_directory', { directory, remove }).then(setPaths).catch(() => setNotice('Could not save recent folders.'));
   }
   const openSettings = () => setEditing(true);
   return <>
-    <Tabs initial={{ directory: lastDirectory, mock: false }} settings={openSettings}>
+    <RecentFolders.Provider value={{ paths, remove: path => remember(path, true) }}>
+    <Tabs initial={{ directory: paths[0] ?? '', mock: false }} settings={openSettings}>
       {(report, setup, configure) => <Session setup={setup} configure={configure} settings={settings} openSettings={openSettings}
         configured={configured} remember={remember} report={report} />}
     </Tabs>
+    </RecentFolders.Provider>
     {notice && <div className="notice" role="alert">{notice}<button onClick={() => setNotice('')}>Dismiss</button></div>}
     {editing && <SettingsDialog initial={settings} onClose={saved => {
       if (saved) {
@@ -53,7 +56,7 @@ function App({ initial, lastDirectory, warning, configLoaded }: {
 
 async function launch() {
   const [config, state] = await Promise.allSettled([
-    invoke<Preferences>('load_settings'), invoke<{ last_directory: string }>('load_state'),
+    invoke<Preferences>('load_settings'), invoke<{ recent: string[] }>('load_state'),
   ]);
   const initial: Preferences = config.status === 'fulfilled' ? config.value : {
     theme: 'light', font_size: 14, use_proxy: false, check_proxy: true, proxy_url: '',
@@ -62,7 +65,7 @@ async function launch() {
   const warning = [config, state].flatMap(result => result.status === 'rejected'
     ? [typeof result.reason === 'string' ? result.reason : 'Could not load preferences.'] : []).join(' ');
   createRoot(document.getElementById('root')!).render(<App initial={initial} warning={warning} configLoaded={config.status === 'fulfilled'}
-    lastDirectory={state.status === 'fulfilled' ? state.value.last_directory : ''} />);
+    recent={state.status === 'fulfilled' ? state.value.recent : []} />);
 }
 
 void launch();

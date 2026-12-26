@@ -1,13 +1,16 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
-import { Bot, ChevronDown, Folder, FolderOpen, Plus } from 'lucide-react';
+import { Bot, ChevronDown, Folder, FolderOpen, Plus, X } from 'lucide-react';
 import { SettingsButton } from './Settings';
 import type { Setup } from './Tabs';
+
+export const RecentFolders = createContext<{ paths: string[]; remove: (path: string) => void }>({ paths: [], remove: () => {} });
 
 function DirectoryPicker({ initial, select, cancel }: {
   initial: string; select: (path: string) => void; cancel: () => void;
 }) {
+  const { paths, remove } = useContext(RecentFolders);
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [path, setPath] = useState(initial);
@@ -18,12 +21,12 @@ function DirectoryPicker({ initial, select, cancel }: {
     input.current?.select();
   }, []);
 
-  async function choose(browse: boolean) {
+  async function choose(candidate: string | null) {
     if (busy) return;
     setBusy(true);
     setError('');
     try {
-      const value = browse ? await open({ directory: true, multiple: false, title: 'Choose working directory' }) : path.trim();
+      const value = candidate ?? await open({ directory: true, multiple: false, title: 'Choose working directory' });
       if (!value) return;
       setPath(value);
       await invoke('validate_directory', { directory: value });
@@ -38,15 +41,24 @@ function DirectoryPicker({ initial, select, cancel }: {
 
   return <dialog ref={dialog} className="folder-picker" aria-label="Working directory" onCancel={cancel}
     onClick={event => { if (event.target === event.currentTarget) cancel(); }}>
-    <form onSubmit={event => { event.preventDefault(); void choose(false); }}>
+    <form onSubmit={event => { event.preventDefault(); void choose(path.trim()); }}>
       <div className="directory">
         <input ref={input} aria-label="Working directory" autoComplete="off" spellCheck={false} placeholder="Enter a folder path"
           value={path} readOnly={busy} aria-invalid={!!error} onChange={event => { setPath(event.target.value); setError(''); }} />
-        <button type="button" onClick={() => choose(true)} disabled={busy} aria-label="Browse for a folder" title="Browse for a folder">
+        <button type="button" onClick={() => choose(null)} disabled={busy} aria-label="Browse for a folder" title="Browse for a folder">
           <FolderOpen size={16} />
         </button>
       </div>
       {error && <p className="start-error" role="alert">{error}</p>}
+      {paths.length > 0 && <div className="recent-folders" aria-label="Recent folders">
+        {paths.map(entry => <div key={entry}>
+          <button type="button" title={entry} disabled={busy} onClick={() => choose(entry)}>
+            <span>{entry.split(/[\\/]/).filter(Boolean).at(-1) ?? entry}</span><small>{entry}</small>
+          </button>
+          <button type="button" className="icon" disabled={busy} title="Remove from recent folders"
+            aria-label={`Remove ${entry} from recent folders`} onClick={() => remove(entry)}><X size={14} /></button>
+        </div>)}
+      </div>}
       <div className="folder-actions">
         <button type="button" onClick={cancel}>Cancel</button>
         <button className="primary" disabled={busy || !path.trim()}>Select</button>

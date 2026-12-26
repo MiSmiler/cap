@@ -99,8 +99,28 @@ pub async fn check_proxy(settings: Settings) -> std::result::Result<(), String> 
 }
 
 #[derive(Default, Deserialize, Serialize)]
+#[serde(default)]
 pub struct State {
     last_directory: String,
+    recent: Vec<String>,
+}
+
+impl State {
+    fn update(&mut self, directory: String, remove: bool) {
+        self.recent
+            .retain(|entry| !same_directory(entry, &directory));
+        if !remove && !directory.is_empty() {
+            self.recent.insert(0, directory);
+        }
+        self.recent.truncate(10);
+        self.last_directory = self.recent.first().cloned().unwrap_or_default();
+    }
+}
+
+pub(crate) fn same_directory(left: &str, right: &str) -> bool {
+    #[cfg(windows)]
+    let (left, right) = (left.to_lowercase(), right.to_lowercase());
+    Path::new(&left) == Path::new(&right)
 }
 
 fn home() -> Result<PathBuf> {
@@ -173,27 +193,69 @@ pub async fn save_settings(settings: Settings) -> Result<()> {
 
 #[tauri::command]
 pub async fn load_state() -> Result<State> {
-    match read(&home()?.join("state.json"))? {
+    load_folders(&home()?.join("state.json"))
+}
+
+fn load_folders(path: &Path) -> Result<State> {
+    match read(path)? {
         None => Ok(State::default()),
-        Some(text) => serde_json::from_str(&text)
-            .map_err(|_| "Cannot read the last folder from ~/.cap/state.json."),
+        Some(text) => {
+            let mut state: State = serde_json::from_str(&text)
+                .map_err(|_| "Cannot read recent folders from ~/.cap/state.json.")?;
+            state.update(state.last_directory.clone(), false);
+            Ok(state)
+        }
     }
 }
 
 #[tauri::command]
-pub async fn remember_directory(directory: String) -> Result<()> {
-    let state = State {
-        last_directory: directory,
-    };
+pub async fn remember_directory(directory: String, remove: bool) -> Result<Vec<String>> {
+    static WRITER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = WRITER.lock().await;
+    update_folders(&home()?.join("state.json"), directory, remove)
+}
+
+fn update_folders(path: &Path, directory: String, remove: bool) -> Result<Vec<String>> {
+    let mut state = load_folders(path)?;
+    state.update(directory, remove);
     let json =
         serde_json::to_string_pretty(&state).map_err(|_| "Cannot encode the folder path.")?;
-    replace(&home()?.join("state.json"), &json)
-        .map_err(|_| "Could not remember the working directory.")
+    replace(path, &json).map_err(|_| "Could not save recent folders.")?;
+    Ok(state.recent)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recent_folders_persist_across_reloads_and_migrate_the_last_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.json");
+        fs::write(&path, r#"{"last_directory":"old"}"#).unwrap();
+        assert_eq!(load_folders(&path).unwrap().recent, ["old"]);
+        update_folders(&path, "next".into(), false).unwrap();
+        assert_eq!(load_folders(&path).unwrap().recent, ["next", "old"]);
+        update_folders(&path, "next".into(), true).unwrap();
+        assert_eq!(load_folders(&path).unwrap().last_directory, "old");
+        update_folders(&path, "old".into(), true).unwrap();
+        assert!(load_folders(&path).unwrap().recent.is_empty());
+    }
+
+    #[test]
+    fn recent_folders_deduplicate_and_evict() {
+        let mut state = State::default();
+        for n in 0..11 {
+            state.update(format!("dir/{n}"), false);
+        }
+        state.update("dir/5/".into(), false);
+        assert_eq!(state.recent.len(), 10);
+        assert_eq!(state.recent[0], "dir/5/");
+        state.update("dir/5".into(), true);
+        assert_eq!(state.recent.len(), 9);
+        assert_eq!(state.last_directory, "dir/10");
+        assert_eq!(state.recent.last().unwrap(), "dir/1");
+    }
 
     #[test]
     fn preflight_defaults_on_for_existing_configs_and_can_be_disabled() {

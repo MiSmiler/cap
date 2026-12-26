@@ -72,6 +72,12 @@ button:disabled { color: #83888c; cursor: default; }
 .folder-picker { width: min(420px, 95vw); border: 1px solid var(--line); border-radius: 9px; padding: 0; background: var(--canvas); color: inherit; }
 .folder-picker::backdrop { background: #0002; }
 .folder-picker form { width: 100%; padding: 16px; }
+.recent-folders { margin-top: 10px; max-height: 44vh; overflow-y: auto; scrollbar-width: thin; }
+.recent-folders > div { display: flex; align-items: center; gap: 4px; }
+.recent-folders button:first-child { flex: 1; min-width: 0; height: auto; padding: 5px 8px; background: transparent; border: none; text-align: left; }
+.recent-folders button:hover:enabled { background: var(--surface); }
+.recent-folders span, .recent-folders small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.recent-folders small { color: var(--muted); }
 .folder-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 12px; }
 select { appearance: none; }
 .primary { padding-inline: 14px; font-weight: 500; }
