@@ -1,4 +1,25 @@
+import { invoke } from '@tauri-apps/api/core';
+import type { AgentEvent, AgentSession } from './agent';
 import type { SessionEvent } from './session';
+
+export function createMock(emit: (event: AgentEvent) => void, sample: () => Sample): AgentSession {
+  let playback: ReturnType<typeof play> | undefined;
+  return {
+    async start(_, settings) {
+      if (settings.use_proxy && settings.check_proxy) await invoke('check_proxy', { settings });
+      emit({ kind: 'ready', id: 'mock' });
+    },
+    async prompt(turn) {
+      playback = play(sample(), event => emit({ kind: 'turn', turn, event }));
+    },
+    async stop(turn) {
+      playback?.stop();
+      emit({ kind: 'turn', turn, event: { kind: 'finish', result: 'stopped' } });
+    },
+    async choose(key, option) { playback?.choose(key, option); },
+    async close() { playback?.stop(); },
+  };
+}
 
 export const samples = ['Project review', 'Paths & links', 'Long read', 'Interrupted', 'Permission', 'Expiry', 'Disconnect'] as const;
 export type Sample = typeof samples[number];

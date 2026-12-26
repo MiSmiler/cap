@@ -1,9 +1,8 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, LoaderCircle, Square, TriangleAlert, X } from 'lucide-react';
 import { CopyButton, Markdown } from './Markdown';
-import { play, type Sample } from './mock';
 import { StatusBar } from './StatusBar';
-import { applyEvent, type SessionEvent, type Turn } from './session';
+import type { Turn } from './session';
 import { Approval, Choose } from './Approval';
 import type { Summary } from './Tabs';
 import type { AgentView, useAgent } from './agent';
@@ -157,12 +156,9 @@ export function Chat({ directory, agent, connection, report, openSettings, retry
   report: (summary: Summary) => void;
 }) {
   const chat = useRef<HTMLDivElement>(null);
-  const [mockTurns, setTurns] = useState<Turn[]>([]);
-  const live = connection.view;
-  const turns = live?.turns ?? mockTurns;
-  const [sample, setSample] = useState<Sample>('Project review');
+  const live = connection.view!;
+  const turns = live.turns;
   const { draft, field, clear } = useDraft();
-  const playback = useRef<ReturnType<typeof play> | null>(null);
   const busy = turns.at(-1)?.status === 'running';
   const folder = directory.split(/[\\/]/).filter(Boolean).at(-1) ?? directory;
 
@@ -176,47 +172,16 @@ export function Chat({ directory, agent, connection, report, openSettings, retry
   const sessionId = live?.sessionId;
   useLayoutEffect(() => report({ title, status, conversation, draft: hasDraft, sessionId }),
     [title, status, conversation, hasDraft, sessionId, report]);
-  useEffect(() => () => playback.current?.stop(), []);
 
   function send() {
-    if (playback.current || !draft.trim()) return;
-    if (live) {
-      if (connection.prompt(draft)) {
-        clear();
-        field.current?.focus();
-      }
-      return;
+    if (connection.prompt(draft)) {
+      clear();
+      field.current?.focus();
     }
-    if (!import.meta.env.DEV) return;
-    const index = turns.length;
-    setTurns([...turns, { prompt: draft, blocks: [], status: 'running', sentAt: performance.now() }]);
-    clear();
-    field.current?.focus();
-    playback.current = play(sample, event => {
-      if (event.kind === 'finish') playback.current = null;
-      receive(index, event);
-    });
-  }
-
-  function receive(index: number, event: SessionEvent) {
-    const now = performance.now();
-    setTurns(previous => {
-      const next = previous.slice();
-      next[index] = applyEvent(previous[index], event, now);
-      return next;
-    });
   }
 
   function stop() {
-    if (live) {
-      connection.stop();
-      field.current?.focus();
-      return;
-    }
-    if (!playback.current) return;
-    playback.current.stop();
-    playback.current = null;
-    receive(turns.length - 1, { kind: 'finish', result: 'stopped' });
+    connection.stop();
     field.current?.focus();
   }
 
@@ -225,7 +190,7 @@ export function Chat({ directory, agent, connection, report, openSettings, retry
   }
 
   return <div className="chat" data-empty={!conversation} ref={chat}>
-    <Choose.Provider value={live ? live.status === 'Working…' ? connection.choose : null : async (key, option) => playback.current?.choose(key, option)}>
+    <Choose.Provider value={live.status === 'Working…' ? connection.choose : null}>
       {conversation ? <History turns={turns} live={live} pending={pending} />
         : live?.error && <div className="column startup-failure">
           <p className="start-error" role="alert">{live.error}</p>
@@ -248,9 +213,9 @@ export function Chat({ directory, agent, connection, report, openSettings, retry
     </div>
     <StatusBar settings={openSettings} session={{
       directory, folder, agent,
-      state: live?.status ?? (busy ? 'Working…' : failed ? 'Disconnected' : 'Ready'),
+      state: live.status,
       approval: pending ? goToApproval : undefined,
-      mock: live ? undefined : { sample, select: setSample },
+      mock: connection.controls,
     }} />
   </div>;
 }
