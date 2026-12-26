@@ -10,11 +10,12 @@ export type Summary = {
   conversation: boolean;
   draft: boolean;
 };
-type Tab = Summary & { id: number; unread: boolean };
+export type Setup = { directory: string; mock: boolean };
+type Tab = Summary & { id: number; unread: boolean; setup: Setup };
 type Target = number | 'window';
 type Report = (summary: Summary) => void;
-const blank = (id: number): Tab => ({ id, title: 'New Tab', status: 'Idle', conversation: false, draft: false, unread: false });
-const busy = (tab: Tab) => ['Connecting', 'Working', 'Permission required'].includes(tab.status);
+const blank = (id: number, setup: Setup): Tab => ({ id, setup, title: 'New Tab', status: 'Idle', conversation: false, draft: false, unread: false });
+const busy = (tab: Tab) => tab.status === 'Working' || tab.status === 'Permission required';
 const atRisk = (tab: Tab) => busy(tab) || tab.conversation || tab.draft;
 
 function Panel({ id, active, update, children }: {
@@ -23,7 +24,7 @@ function Panel({ id, active, update, children }: {
   const panel = useRef<HTMLDivElement>(null);
   const report = useCallback((info: Summary) => update(id, info), [id, update]);
   useLayoutEffect(() => {
-    if (active) panel.current?.querySelector<HTMLElement>('textarea, input')?.focus({ preventScroll: true });
+    if (active) panel.current?.querySelector<HTMLElement>('textarea, .launcher .primary:enabled, .launcher .work-folder')?.focus({ preventScroll: true });
   }, [active]);
   return <div className="panel" ref={panel} inert={!active} hidden={!active}>{children(report)}</div>;
 }
@@ -76,8 +77,12 @@ function WindowControls({ quit }: { quit: () => void }) {
   </div>;
 }
 
-export function Tabs({ children, settings }: { children: (report: Report) => ReactNode; settings: () => void }) {
-  const [tabs, setTabs] = useState([blank(1)]);
+export function Tabs({ children, settings, initial }: {
+  children: (report: Report, setup: Setup, configure: (setup: Setup) => void) => ReactNode;
+  settings: () => void;
+  initial: Setup;
+}) {
+  const [tabs, setTabs] = useState(() => [blank(1, initial)]);
   const [active, setActive] = useState(1);
   const [closeError, setCloseError] = useState(false);
   const [confirm, setConfirm] = useState<Target | null>(null);
@@ -106,7 +111,7 @@ export function Tabs({ children, settings }: { children: (report: Report) => Rea
     setTabs(prev => prev.map(tab => tab.id === id ? { ...tab, unread: false } : tab));
   }
   function add() {
-    const tab = blank(next.current++);
+    const tab = blank(next.current++, tabs.find(item => item.id === active)?.setup ?? initial);
     setTabs(prev => [...prev, tab]);
     select(tab.id);
   }
@@ -147,6 +152,11 @@ export function Tabs({ children, settings }: { children: (report: Report) => Rea
         document.querySelector<HTMLButtonElement>('.panel:not([hidden]) button[aria-label="Stop"]')?.click();
         return;
       }
+      if (event.key === 'Enter' && event.target === document.body && !event.defaultPrevented && !event.repeat &&
+          !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !document.querySelector('dialog[open]')) {
+        document.querySelector<HTMLButtonElement>('.panel:not([hidden]) .launcher > .primary')?.click();
+        return;
+      }
       if (!event.ctrlKey || event.altKey) return;
       const key = event.key.toLowerCase();
       if (!['t', 'w', 'tab', ','].includes(key) && !/^[1-9]$/.test(key)) return;
@@ -183,7 +193,9 @@ export function Tabs({ children, settings }: { children: (report: Report) => Rea
       <div className="drag-space" data-tauri-drag-region="true" />
       <WindowControls quit={() => request('window')} />
     </nav>
-    {tabs.map(tab => <Panel key={tab.id} id={tab.id} active={tab.id === active} update={update}>{children}</Panel>)}
+    {tabs.map(tab => <Panel key={tab.id} id={tab.id} active={tab.id === active} update={update}>
+      {report => children(report, tab.setup, setup => setTabs(prev => prev.map(item => item.id === tab.id ? { ...item, setup } : item)))}
+    </Panel>)}
     {closeError && <div className="notice" role="alert">Could not close Cap. Please try again.<button onClick={() => setCloseError(false)}>Dismiss</button></div>}
     {confirm !== null && <Confirmation tabs={tabs.filter(tab => confirm === 'window' || tab.id === confirm)} target={confirm}
       cancel={() => setConfirm(null)} close={() => close(confirm)} />}

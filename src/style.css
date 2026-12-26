@@ -21,7 +21,8 @@ main {
   grid-template-columns: minmax(0, 1fr);
   place-items: center;
   height: 100%;
-  padding: 24px;
+  padding: 16px;
+  overflow: auto;
 }
 form { width: min(100%, 380px); min-width: 0; }
 h1, h2 { font-size: 17px; font-weight: 600; }
@@ -45,7 +46,7 @@ button, select { cursor: pointer; }
 button { background: var(--surface); white-space: nowrap; }
 button:hover:enabled { background: light-dark(#ebecec, #35383e); }
 button:disabled { color: #83888c; cursor: default; }
-.directory, .agent { position: relative; }
+.directory { position: relative; }
 .directory button {
   position: absolute;
   inset: 2px 2px auto auto;
@@ -60,8 +61,18 @@ button:disabled { color: #83888c; cursor: default; }
   border-radius: 3px;
   outline-offset: -1px;
 }
-.actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
+.launcher { width: min(100%, 420px); min-width: 0; }
+.launcher > .primary {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  width: 100%; height: 46px; border-radius: 9px; background: var(--canvas); box-shadow: 0 2px 8px #00000008;
+}
+.launcher .work-folder { background: transparent; padding: 0 3px; border: none; height: 24px; }
+.launcher .agent { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.launcher .settings-button { margin-left: auto; }
+.folder-picker { width: min(420px, 95vw); border: 1px solid var(--line); border-radius: 9px; padding: 0; background: var(--canvas); color: inherit; }
+.folder-picker::backdrop { background: #0002; }
+.folder-picker form { width: 100%; padding: 16px; }
+.folder-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 12px; }
 select { appearance: none; }
-.agent svg { position: absolute; right: 9px; top: 9px; pointer-events: none; color: var(--muted); }
 .primary { padding-inline: 14px; font-weight: 500; }
 .primary:enabled { border-color: light-dark(#babec1, #737880); }

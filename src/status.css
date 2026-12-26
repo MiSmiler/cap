@@ -1,5 +1,3 @@
-.panel:not([hidden]):has(> main) { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
-.panel > main { overflow: auto; }
 .status-bar, .work-folder, .agent-name, .session-status {
   display: flex;
   align-items: center;
@@ -32,7 +30,6 @@
 .session-status.offline { color: var(--error); }
 .session-status.waiting { height: 24px; padding: 0 4px; border: none; color: var(--attention); background: transparent; }
 .session-status.waiting:hover:enabled { background: var(--attention-bg); }
-.status-bar .settings-button:only-child { margin-left: auto; }
 .session-status + .settings-button { position: relative; }
 .session-status + .settings-button::before {
   content: ''; position: absolute; left: -6px; width: 1px; height: 13px; background: var(--line);
