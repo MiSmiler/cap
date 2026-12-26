@@ -5,6 +5,7 @@ import './style.css';
 import { Chat } from './Chat';
 import { Launcher, RecentFolders } from './Launcher';
 import { useAgent } from './agent';
+import { SessionPicker } from './SessionPicker';
 import { Tabs, type Setup, type Summary } from './Tabs';
 import { SettingsDialog, applyAppearance, type Preferences } from './Settings';
 
@@ -14,14 +15,21 @@ function Session({ setup, configure, settings, configured, remember, report, ope
   remember: (directory: string) => void; report: (summary: Summary) => void;
 }) {
   const live = useAgent();
-  const [started, setStarted] = useState(false);
-  function start() {
-    setStarted(true);
-    void live.start(setup.directory, configured ? settings : null, setup.mock, () => remember(setup.directory));
+  const [stage, setStage] = useState<'setup' | 'picker' | 'chat'>('setup');
+  function connect(resume: boolean) {
+    setStage(resume ? 'picker' : 'chat');
+    void live.start(setup.directory, configured ? settings : null, setup.mock, () => {
+      remember(setup.directory);
+      setStage('chat');
+    }, resume);
   }
-  return started ? <Chat directory={setup.directory} agent={setup.mock ? 'Mock' : 'Antigravity'} connection={live}
-    retry={start} report={report} openSettings={openSettings} />
-    : <Launcher setup={setup} configure={configure} start={start} openSettings={openSettings} />;
+  if (stage === 'chat') return <Chat directory={setup.directory} agent={setup.mock ? 'Mock' : 'Antigravity'} connection={live}
+    retry={() => connect(false)} report={report} openSettings={openSettings} />;
+  return <>
+    <Launcher setup={setup} configure={configure} start={() => connect(false)} resume={() => connect(true)} openSettings={openSettings} />
+    {stage === 'picker' && live.view && <SessionPicker directory={setup.directory} view={live.view} load={live.load}
+      cancel={() => { live.disconnect(); setStage('setup'); }} reconnect={() => connect(true)} />}
+  </>;
 }
 
 function App({ initial, recent, warning, configLoaded }: {
@@ -38,10 +46,10 @@ function App({ initial, recent, warning, configLoaded }: {
   const openSettings = () => setEditing(true);
   return <>
     <RecentFolders.Provider value={{ paths, remove: path => remember(path, true) }}>
-    <Tabs initial={{ directory: paths[0] ?? '', mock: false }} settings={openSettings}>
-      {(report, setup, configure) => <Session setup={setup} configure={configure} settings={settings} openSettings={openSettings}
-        configured={configured} remember={remember} report={report} />}
-    </Tabs>
+      <Tabs initial={{ directory: paths[0] ?? '', mock: false }} settings={openSettings}>
+        {(report, setup, configure) => <Session setup={setup} configure={configure} settings={settings} openSettings={openSettings}
+          configured={configured} remember={remember} report={report} />}
+      </Tabs>
     </RecentFolders.Provider>
     {notice && <div className="notice" role="alert">{notice}<button onClick={() => setNotice('')}>Dismiss</button></div>}
     {editing && <SettingsDialog initial={settings} onClose={saved => {

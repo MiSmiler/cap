@@ -173,7 +173,9 @@ export function Chat({ directory, agent, connection, report, openSettings, retry
     : live && live.status !== 'Ready' ? 'Connecting' : 'Idle';
   const conversation = !!turns.length || !!live?.text;
   const hasDraft = !!draft;
-  useLayoutEffect(() => report({ title, status, conversation, draft: hasDraft }), [title, status, conversation, hasDraft, report]);
+  const sessionId = live?.sessionId;
+  useLayoutEffect(() => report({ title, status, conversation, draft: hasDraft, sessionId }),
+    [title, status, conversation, hasDraft, sessionId, report]);
   useEffect(() => () => playback.current?.stop(), []);
 
   function send() {
@@ -227,7 +229,7 @@ export function Chat({ directory, agent, connection, report, openSettings, retry
       {conversation ? <History turns={turns} live={live} pending={pending} />
         : live?.error && <div className="column startup-failure">
           <p className="start-error" role="alert">{live.error}</p>
-          <button onClick={() => { retry(); field.current?.focus(); }}>Retry</button>
+          {!sessionId && <button onClick={() => { retry(); field.current?.focus(); }}>Retry</button>}
         </div>}
     </Choose.Provider>
     <div className="column composer" onClick={event => {

@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useModal } from './useModal';
 import { invoke } from '@tauri-apps/api/core';
 import { Minus, Plus, Settings as Gear, X } from 'lucide-react';
 import './settings.css';
@@ -27,16 +28,10 @@ export function SettingsDialog({ initial, onClose }: {
   initial: Preferences;
   onClose: (saved?: Preferences) => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModal();
   const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-
-  useLayoutEffect(() => {
-    const element = dialog.current!;
-    element.showModal();
-    return () => element.close();
-  }, []);
 
   useEffect(() => {
     applyAppearance(draft);

@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { Copy, Minus, Plus, Square, X } from 'lucide-react';
+import { useModal } from './useModal';
 import './tabs.css';
 
+export const OpenSessions = createContext(new Map<string, () => void>());
+
 export type Summary = {
+  sessionId?: string;
   title: string;
   status: 'Idle' | 'Connecting' | 'Working' | 'Permission required' | 'Error';
   conversation: boolean;
@@ -16,7 +20,7 @@ type Target = number | 'window';
 type Report = (summary: Summary) => void;
 const blank = (id: number, setup: Setup): Tab => ({ id, setup, title: 'New Tab', status: 'Idle', conversation: false, draft: false, unread: false });
 const busy = (tab: Tab) => tab.status === 'Working' || tab.status === 'Permission required';
-const atRisk = (tab: Tab) => busy(tab) || tab.conversation || tab.draft;
+const atRisk = (tab: Tab) => busy(tab) || tab.draft;
 
 function Panel({ id, active, update, children }: {
   id: number; active: boolean; update: (id: number, summary: Summary) => void; children: (report: Report) => ReactNode;
@@ -30,8 +34,7 @@ function Panel({ id, active, update, children }: {
 }
 
 function Confirmation({ target, tabs, cancel, close }: { target: Target; tabs: Tab[]; cancel: () => void; close: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => { dialog.current?.showModal(); }, []);
+  const dialog = useModal();
   const tasks = tabs.filter(busy).length;
   const drafts = tabs.filter(tab => tab.draft).length;
   const sessions = tabs.filter(atRisk).length;
@@ -41,7 +44,7 @@ function Confirmation({ target, tabs, cancel, close }: { target: Target; tabs: T
     <p>{target === 'window' ? `${sessions} ${sessions === 1 ? 'session' : 'sessions'}` : tabs[0].title}
       {` · ${tasks} active · ${drafts} ${drafts === 1 ? 'draft' : 'drafts'}`}
       {approvals > 0 && ` · ${approvals} awaiting permission`}</p>
-    <p>{tasks > 0 && 'Active tasks will be stopped. '}Messages and drafts cannot be recovered in Cap.</p>
+    <p>{tasks > 0 && 'Active tasks will be stopped. '}{drafts > 0 && 'Unsent drafts will be discarded.'}</p>
     <div><button onClick={cancel}>Cancel</button><button onClick={close}>{tasks > 0 ? 'Stop and Close' : 'Close'}</button></div>
   </dialog>;
 }
@@ -154,14 +157,16 @@ export function Tabs({ children, settings, initial }: {
       }
       if (event.key === 'Enter' && event.target === document.body && !event.defaultPrevented && !event.repeat &&
           !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !document.querySelector('dialog[open]')) {
-        document.querySelector<HTMLButtonElement>('.panel:not([hidden]) .launcher > .primary')?.click();
+        document.querySelector<HTMLButtonElement>('.panel:not([hidden]) .launch-actions .primary')?.click();
         return;
       }
       if (!event.ctrlKey || event.altKey) return;
       const key = event.key.toLowerCase();
       if (!['t', 'w', 'tab', ','].includes(key) && !/^[1-9]$/.test(key)) return;
       event.preventDefault();
-      if (document.querySelector('dialog[open]') || (event.repeat && key !== 'tab')) return;
+      if (event.repeat && key !== 'tab') return;
+      const modal = document.querySelector('dialog[open]');
+      if (modal && !(key === 'w' && modal.matches('.session-picker'))) return;
       const index = tabs.findIndex(tab => tab.id === active);
       if (key === 't') add();
       else if (key === 'w') request(active);
@@ -176,6 +181,14 @@ export function Tabs({ children, settings, initial }: {
     return () => window.removeEventListener('keydown', shortcut);
   });
 
+  const open = new Map<string, () => void>();
+  for (const tab of tabs) {
+    if (tab.sessionId && !tab.setup.mock) open.set(tab.sessionId, () => {
+      // The picker belongs to an empty setup tab, never a conversation.
+      setTabs(prev => prev.filter(item => item.id !== active));
+      select(tab.id);
+    });
+  }
   return <div className="workspace">
     <nav aria-label="Sessions" data-tauri-drag-region="deep">
       <div className="tabs" onWheel={event => {
@@ -193,9 +206,11 @@ export function Tabs({ children, settings, initial }: {
       <div className="drag-space" data-tauri-drag-region="true" />
       <WindowControls quit={() => request('window')} />
     </nav>
-    {tabs.map(tab => <Panel key={tab.id} id={tab.id} active={tab.id === active} update={update}>
-      {report => children(report, tab.setup, setup => setTabs(prev => prev.map(item => item.id === tab.id ? { ...item, setup } : item)))}
-    </Panel>)}
+    <OpenSessions.Provider value={open}>
+      {tabs.map(tab => <Panel key={tab.id} id={tab.id} active={tab.id === active} update={update}>
+        {report => children(report, tab.setup, setup => setTabs(prev => prev.map(item => item.id === tab.id ? { ...item, setup } : item)))}
+      </Panel>)}
+    </OpenSessions.Provider>
     {closeError && <div className="notice" role="alert">Could not close Cap. Please try again.<button onClick={() => setCloseError(false)}>Dismiss</button></div>}
     {confirm !== null && <Confirmation tabs={tabs.filter(tab => confirm === 'window' || tab.id === confirm)} target={confirm}
       cancel={() => setConfirm(null)} close={() => close(confirm)} />}

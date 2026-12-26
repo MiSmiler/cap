@@ -1,9 +1,10 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
-import { Bot, ChevronDown, Folder, FolderOpen, Plus, X } from 'lucide-react';
+import { Bot, ChevronDown, Folder, FolderOpen, History, Plus, X } from 'lucide-react';
 import { SettingsButton } from './Settings';
 import type { Setup } from './Tabs';
+import { useModal } from './useModal';
 
 export const RecentFolders = createContext<{ paths: string[]; remove: (path: string) => void }>({ paths: [], remove: () => {} });
 
@@ -11,13 +12,12 @@ function DirectoryPicker({ initial, select, cancel }: {
   initial: string; select: (path: string) => void; cancel: () => void;
 }) {
   const { paths, remove } = useContext(RecentFolders);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModal();
   const input = useRef<HTMLInputElement>(null);
   const [path, setPath] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useLayoutEffect(() => {
-    dialog.current?.showModal();
     input.current?.select();
   }, []);
 
@@ -67,7 +67,8 @@ function DirectoryPicker({ initial, select, cancel }: {
   </dialog>;
 }
 
-export function Launcher({ setup, configure, start, openSettings }: {
+export function Launcher({ setup, configure, start, resume, openSettings }: {
+  resume: () => void;
   setup: Setup; configure: (setup: Setup) => void; start: () => void; openSettings: () => void;
 }) {
   const [picking, setPicking] = useState(false);
@@ -81,7 +82,12 @@ export function Launcher({ setup, configure, start, openSettings }: {
   }
   return <main>
     <div className="launcher">
-      <button ref={primary} className="primary" disabled={!directory} onClick={start}><Plus size={16} /> New Session</button>
+      <div className="launch-actions">
+        <button ref={primary} className="primary" disabled={!directory} onClick={start}><Plus size={16} /> New Session</button>
+        <button disabled={!directory || mock} title={mock ? 'Mock sessions have no history' : undefined} onClick={resume}>
+          <History size={16} /> Resume Session
+        </button>
+      </div>
       <div className="status-bar">
         <button className="work-folder" title={directory || 'Choose folder'} onClick={() => setPicking(true)}>
           <Folder size={14} /><span>{folder || 'Choose folder'}</span><ChevronDown size={12} />
