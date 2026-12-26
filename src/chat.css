@@ -160,6 +160,8 @@
   box-shadow: 0 2px 6px #0000000a;
   cursor: text;
 }
+.chat[data-empty=false] .composer { margin-bottom: 0; }
+.chat[data-empty=false] .status-bar { margin-bottom: 4px; }
 .composer:focus-within {
   border-color: light-dark(#999fa3, #777e86);
   box-shadow: 0 2px 7px #00000012;
