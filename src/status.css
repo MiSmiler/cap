@@ -5,36 +5,37 @@
   gap: 5px;
   white-space: nowrap;
 }
-.status-bar { height: 34px; gap: 12px; padding-left: 4px; font-size: 12px; color: var(--muted); }
+.status-bar { height: 34px; gap: 12px; padding-left: 4px; font-size: var(--ui-font); color: var(--muted); }
 .status-bar svg, .agent-name { flex: none; }
 .work-folder { max-width: 45%; flex-shrink: 4; min-width: 14px; overflow: hidden; }
 .config-trigger { display: flex; align-items: center; gap: 2px; min-width: 30px; max-width: 40%; }
 .config-trigger span { text-overflow: ellipsis; overflow: hidden; }
 .config-trigger + .config-trigger { flex-shrink: .3; }
-.config-menu { min-width: 112px; max-width: min(350px, 80vw); }
-.config-menu button { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; padding: 7px 9px;
-  height: auto; text-align: left; white-space: normal; overflow-wrap: anywhere; background: transparent; }
+.config-menu { min-width: 98px; max-width: min(350px, 80vw); }
+.config-menu button { display: flex; align-items: center; gap: 5px; width: 100%; border: 0; padding: 3px 6px;
+  height: auto; min-height: var(--ui-compact); text-align: left; white-space: normal; overflow-wrap: anywhere; background: transparent; }
 .config-menu [aria-checked=false] svg { visibility: hidden; }
 .config-menu [aria-checked=true] { color: var(--link); }
 .config-menu small { display: block; padding: 6px; color: var(--muted); }
-.status-bar .closing { white-space: normal; color: var(--ink); font-size: 14px; }
-.config-menu .save-default { margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0; padding-left: 31px; }
+.status-bar .closing { white-space: normal; color: var(--ink); }
+.config-menu .save-default { margin-top: 3px; border-top: 1px solid var(--line); border-radius: 0; padding-left: 25px; }
 .config-notice { position: absolute; z-index: 3; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center;
   gap: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); padding: 4px 10px; box-shadow: 0 2px 10px #0001; }
 .config-notice[role=alert] { color: var(--error); }
 .work-folder span, .session-status span { overflow: hidden; text-overflow: ellipsis; }
-.flyout-trigger, .mock-panel header button { background: transparent; padding: 0 3px; border: 0; height: 24px; }
-.flyout { position: fixed; z-index: 10; background: var(--canvas); color: var(--ink); padding: 5px;
-  border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 22px #0002;
+.flyout-trigger, .mock-panel header button { background: transparent; padding: 0 3px; border: 0; height: var(--ui-compact); }
+.flyout { position: fixed; z-index: 10; background: var(--canvas); color: var(--ink); padding: 4px;
+  border: 1px solid var(--line); border-radius: var(--panel-radius); box-shadow: 0 4px 15px #0002;
   max-height: calc(100dvh - 95px); max-width: calc(100vw - 16px); overflow: auto; white-space: normal; }
 .mock-panel { width: 270px; max-width: 100%; padding: 8px; }
 .mock-panel header, .mock-panel footer, .mock-panel [role=group] { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.mock-panel header { font-size: 14px; font-weight: 600; }
+.mock-panel label { margin-top: 6px; }
+.mock-panel header { font-size: var(--ui-heading); font-weight: 600; }
 .mock-panel select { display: block; width: 100%; margin-top: 5px; }
-.mock-panel p { color: var(--muted); line-height: 1.5; margin: 6px 0 14px; }
-.mock-panel [aria-pressed] { flex: 1; }
+.mock-panel p { color: var(--muted); font-size: var(--ui-caption); margin: 4px 0 10px; }
+.mock-panel [aria-pressed] { flex: 1; height: var(--ui-compact); }
 .mock-panel [aria-pressed=true] { border-color: var(--link); color: var(--link); }
-.mock-panel footer { padding-top: 12px; margin-top: 16px; border-top: 1px solid var(--line); }
+.mock-panel footer { padding-top: 10px; margin-top: 10px; border-top: 1px solid var(--line); }
 .session-status { flex-shrink: 0; margin-left: auto; max-width: 50%; }
 .short-status { display: none; }
 .session-status.ready i { width: 6px; height: 6px; border-radius: 50%; background: light-dark(#548567, #85b395); }

@@ -30,6 +30,7 @@
   background: var(--canvas);
   border-radius: 50%;
   width: 32px;
+  height: 32px;
   padding: 0;
   display: grid;
   place-items: center;

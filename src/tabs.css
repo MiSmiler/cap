@@ -59,10 +59,10 @@
 .dot[data-status=Unread] { background: var(--link); }
 .dot[data-status=Error] { background: var(--error); }
 .dot[data-status='Permission required'] { background: #d68a20; }
-.closing { max-width: min(380px, 94vw); overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 9px; padding: 0; color: inherit; background: var(--canvas); }
-.closing section { padding: 18px; }
-.dialog-title { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 10px; }
+.closing { max-width: min(380px, 94vw); overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: var(--panel-radius); padding: 0; color: inherit; background: var(--canvas); }
+.closing section { padding: 12px 14px; }
+.dialog-title { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 6px; }
 .dialog-title h2 { margin: 0; }
 .closing::backdrop { background: #0002; }
-.closing p { margin: 8px 0 16px; }
+.closing p { margin: 6px 0 10px; }
 .closing div { display: flex; justify-content: flex-end; gap: 6px; }

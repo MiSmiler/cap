@@ -1,5 +1,12 @@
 :root {
-  font: 13px/1.5 'Segoe UI', system-ui, sans-serif;
+  --ui-font: 12px;
+  --ui-caption: 11px;
+  --ui-heading: 14px;
+  --ui-control: 26px;
+  --ui-compact: 24px;
+  --ui-radius: 4px;
+  --panel-radius: 7px;
+  font: var(--ui-font)/1.5 'Segoe UI', system-ui, sans-serif;
   color-scheme: light;
   --canvas: light-dark(#fff, #1c1d20);
   --ink: light-dark(#222528, #e2e4e7);
@@ -25,18 +32,19 @@ main {
   overflow: auto;
 }
 form { width: min(100%, 380px); min-width: 0; }
-h1, h2 { font-size: 17px; font-weight: 600; }
+h1, h2 { font-size: var(--ui-heading); font-weight: 600; }
 label { display: block; margin: 15px 0 5px; color: var(--muted); }
 input, select, button {
-  height: 32px;
-  padding: 0 9px;
+  height: var(--ui-control);
+  padding: 0 8px;
   font: inherit;
   color: inherit;
   border: 1px solid var(--line);
-  border-radius: 5px;
+  border-radius: var(--ui-radius);
   background: var(--canvas);
 }
-input, select { width: 100%; min-width: 0; padding-right: 36px; }
+input, select { width: 100%; min-width: 0; }
+.directory input { padding-right: 30px; }
 input::placeholder, textarea::placeholder { color: light-dark(#767b80, #959aa2); }
 input:focus, select:focus { outline: none; border-color: #81878c; }
 button:focus-visible { outline: 1px solid var(--muted); outline-offset: 2px; }
@@ -52,8 +60,8 @@ button:disabled { color: #83888c; cursor: default; }
   inset: 2px 2px auto auto;
   display: grid;
   place-items: center;
-  width: 29px;
-  height: 28px;
+  width: calc(var(--ui-control) - 4px);
+  height: calc(var(--ui-control) - 4px);
   padding: 0;
   color: var(--muted);
   background: transparent;
@@ -66,24 +74,24 @@ button:disabled { color: #83888c; cursor: default; }
 @media (max-width: 340px) { .launch-actions { grid-template-columns: 1fr; } }
 .launch-actions button {
   display: flex; align-items: center; justify-content: center; gap: 6px;
-  width: 100%; height: 38px; border-radius: 7px; background: var(--canvas); box-shadow: 0 2px 8px #00000008;
+  width: 100%; height: 34px; border-radius: 6px; background: var(--canvas); box-shadow: 0 2px 8px #00000008;
 }
 .launch-actions .primary:enabled { background: var(--surface); }
 .launch-actions button:hover:enabled { background: light-dark(#ebecee, #37393f); }
 .launcher .status-bar { margin-top: 6px; }
-.launcher .work-folder { background: transparent; padding: 0 3px; border: none; height: 24px; }
+.launcher .work-folder { background: transparent; padding: 0 3px; border: none; height: var(--ui-compact); }
 .launcher .agent { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .launcher .agent select {
-  width: auto; field-sizing: content; height: 24px; padding: 0 3px;
+  width: auto; field-sizing: content; height: var(--ui-compact); padding: 0 3px;
   border: 0; background: transparent; color: inherit;
 }
 .launcher .agent select:hover { background: var(--surface); }
 .launcher .agent select:focus-visible { outline: 1px solid var(--muted); }
 .launcher .agent option { background: var(--canvas); }
 .launcher .settings-button { margin-left: auto; }
-.folder-picker { width: min(420px, 95vw); border: 1px solid var(--line); border-radius: 9px; padding: 0; background: var(--canvas); color: inherit; }
+.folder-picker { width: min(420px, 95vw); border: 1px solid var(--line); border-radius: var(--panel-radius); padding: 0; background: var(--canvas); color: inherit; }
 .folder-picker::backdrop { background: #0002; }
-.folder-picker form { width: 100%; padding: 16px; }
+.folder-picker form { width: 100%; padding: 12px 14px; }
 .recent-folders { margin-top: 10px; max-height: 44vh; overflow-y: auto; scrollbar-width: thin; }
 .recent-folders > div { display: flex; align-items: center; gap: 4px; }
 .recent-folders button:first-child { flex: 1; min-width: 0; height: auto; padding: 5px 8px; background: transparent; border: none; text-align: left; }
