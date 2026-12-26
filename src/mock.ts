@@ -2,55 +2,41 @@ import { invoke } from '@tauri-apps/api/core';
 import type { AgentEvent, AgentSession } from './agent';
 import type { SessionEvent } from './session';
 
+export const scenarios = {
+  Showcase: ['请用中文分析 Cap 的会话启动流程，给出代码和测试建议。', 'Review typography, paths, code, tables, links and tools in one response.'],
+  'Long Read': ['写一份关于流式阅读体验的设计评审。', 'Scroll up during streaming, return to the bottom and resize the window.'],
+  'Tool Calls': ['Update the settings loader and run its tests.', 'Expand a series of reads, edits and test results.'],
+  Permission: ['Run the demo command.', 'Approve or reject a command, or switch tabs to check approval reminders.'],
+  'Long Running': ['Check every workspace package.', 'Use Normal to stop a long task or leave it running in another tab.'],
+  'Tool Failure': ['Check the Rust project.', 'A failed tool should not prevent a normal answer or another turn.'],
+  Disconnected: ['Inspect the project dependencies.', 'Lose the connection mid-turn. Check the partial answer and reset to reconnect.'],
+} as const;
+export type Sample = keyof typeof scenarios;
+export const samples = Object.keys(scenarios) as Sample[];
 export type Simulation = { sample: Sample; speed: 'Instant' | 'Normal' };
-export let lastSimulation: Simulation = { sample: 'Project review', speed: 'Instant' };
+export let lastSimulation: Simulation = { sample: 'Showcase', speed: 'Instant' };
 export function rememberSimulation(value: Simulation) { lastSimulation = value; }
 
-export function createMock(emit: (event: AgentEvent) => void, settings: () => Simulation): AgentSession {
-  let playback: ReturnType<typeof play> | undefined;
-  return {
-    async start(_, settings) {
-      if (settings.use_proxy && settings.check_proxy) await invoke('check_proxy', { settings });
-      emit({ kind: 'ready', id: 'mock' });
-    },
-    async prompt(turn) {
-      playback = play(settings(), event => emit({ kind: 'turn', turn, event }));
-    },
-    async stop(turn) {
-      playback?.stop();
-      emit({ kind: 'turn', turn, event: { kind: 'finish', result: 'stopped' } });
-    },
-    async choose(key, option) { playback?.choose(key, option); },
-    async close() { playback?.stop(); },
-  };
-}
+const review = `# 从启动器到第一条消息
 
-export const samples = ['Project review', 'Paths & links', 'Long read', 'Interrupted', 'Permission', 'Expiry', 'Disconnect'] as const;
-export type Sample = typeof samples[number];
+Cap 把 **选择目录** 和 **启动 Agent** 分开。输入框可以先接收草稿，只有会话进入 *Ready* 后才允许发送。
 
-export const scenarios: Record<Sample, [string, string]> = {
-  'Project review': ['Review the startup flow.', 'Check rich text and tool layout.'],
-  'Paths & links': ['List the project paths.', 'Inspect paths and links.'],
-  'Long read': ['Explain streaming.', 'Check reading position and scrolling.'],
-  Interrupted: ['Run the checks.', 'Inspect a partial response.'],
-  Permission: ['Run a command.', 'Inspect approval and rejection.'],
-  Expiry: ['Ask for approval.', 'Inspect expired approvals.'],
-  Disconnect: ['Run a command.', 'Inspect interrupted approvals.'],
-};
+## 1. 启动路径
 
-const review = `## 启动流程
+1. 在 [启动器](<D:/Work/示例 项目/src/Launcher.tsx#L42>) 选择工作目录。
+2. 创建会话，等待 Agent 确认。
+   - 新建：读取默认配置。
+   - 恢复：重放已有消息，不重新执行工具。
 
-项目把 **选择目录** 和 **启动进程** 分成两步。用户按下 Start Session 之前，只需要维护表单状态。
+| 阶段 | 负责人 | 失败时的行为 |
+| :--- | :--- | :--- |
+| 目录选择 | WebView | 保留输入 |
+| 路径校验 | Rust | 返回可读的错误 |
+| 初始化 | ACP Client | 保留草稿，允许重试 |
 
-| 文件 | 职责 | 运行环境 |
-| --- | --- | --- |
-| \`src/main.tsx\` | 收集目录和 Agent | WebView |
-| \`src-tauri/src/main.rs\` | 检查本地目录 | Rust |
-| \`src/session.ts\` | 合并流式片段 | WebView |
+### 路径校验
 
-### 目录校验
-
-先确认传入的是绝对路径，再检查它是否指向文件夹。例如：
+例如，配置文件位于 \`D:\\Work\\示例 项目\\配置\\启动参数.toml\`，空格也是路径的一部分。
 
 \`\`\`rust
 use std::path::Path;
@@ -60,153 +46,138 @@ fn is_working_directory(path: &Path) -> bool {
 }
 \`\`\`
 
-> 选择目录和创建会话是两个独立动作。即使刚刚验证过，启动前目录也可能已经被移动。
+> 校验和使用不是原子操作。即使校验通过，目录也可能在启动前被移动。
 
-下一步可以给空路径、中文目录和权限不足的情况各加一条测试。`;
-
-const paths = `### 中文路径与 Markdown 链接
-
-启动配置位于 \`D:\\Work\\示例 项目\\配置\\启动参数.toml\`，文件名后面的标点应该紧跟正文。
-
-- 配置：[启动参数.toml](<D:/Work/示例 项目/配置/启动参数.toml>)
-- 入口：[main.rs](<D:/Work/示例 项目/src/main.rs#L42>)，注意这里的 \`cwd\`。
-- 官方文档：[Rust Path](https://doc.rust-lang.org/std/path/struct.Path.html)，适用于 Windows 和 macOS。
-
-核对这两种写法：
+## 2. 输入与发送
 
 \`\`\`typescript
-const project = String.raw\`D:\\Work\\示例 项目\`;
-const config = project + '/配置/启动参数.toml';
+const canSend = status === 'Ready' && draft.trim().length > 0;
 \`\`\`
 
-- [x] 保留中文和空格
-- [x] 换行不截断路径
-- [ ] 点击本地路径后在编辑器中打开文件
+不要用 ~~清空草稿~~ 来表示连接成功。只有接受发送请求后才清空输入框。
 
 ---
 
-这是一个较长的网页地址：<https://doc.rust-lang.org/stable/std/path/struct.PathBuf.html#method.into_os_string>。`;
+### 建议的回归检查
 
-const longRead = `# 什么决定了一次流式阅读的体验？
+- [x] 中文路径和空格保持原样
+- [x] 两个 Tab 的草稿互不影响
+- [ ] 在启动过程中删除目录，检查报错与重试
 
-在终端里，一个回答经常像一卷不断向上移动的纸。我们想要的是另一种体验：**当你停下来读一句话，文字也应该留在那里。**
+路径语义可查阅 [Rust Path 文档](https://doc.rust-lang.org/std/path/struct.Path.html)。`;
 
-## 1. 一条消息并不等于一个片段
+const chapters = [
+  ['稳定的阅读位置', '当你停下来阅读一句话，文字也应该留在那里。用 Normal 播放，向上滚动两屏，再等待后续段落到达。'],
+  ['片段与段落', '一个单词可能被拆开，Markdown 链接也可能在多次更新后才完整。展示时可以临时补齐，复制时必须保留原文。'],
+  ['正文与过程', '工具卡应当出现在调用发生的位置。只关心结论时可以略过，排查问题时则能展开查看。'],
+  ['窄窗口', '正文自然换行，代码与表格独立横向滚动。调整窗口宽度时，输入框和状态栏不应该跟随代码右移。'],
+  ['后台生成', '切换到另一个项目，等待原会话生成更多内容。返回后，阅读位置与输入选区都应保留。'],
+  ['回到最新', '点击向下箭头，确认能看到最后一行。只有明确回到底部之后，才恢复自动跟随。'],
+];
+const longRead = '# 流式阅读的六个观察点\n\n' + chapters.map(([title, body], i) => `## ${i + 1}. ${title}
 
-模型返回的是一连串增量。一个单词可能被拆开，Markdown 的链接也可能在好几次更新之后才完整。客户端可以暂时补齐显示，但保存和复制时应以原文为准。
+${body}
 
-> 在收到句号之前，用户可能已经开始阅读上一段了。
-
-## 2. 把过程放在合适的位置
-
-当 Agent 先读文件，再执行检查，最后给出总结时，信息出现的顺序很重要。
-
-1. 先说清楚准备调查的问题。
-2. 在正文之间留下工具调用的位置。
-   - 只关心结果时，一眼就能跳过。
-   - 需要核实时，可以展开查看参数和输出。
-3. 在结果后给出结论，而不是把所有过程堆在文章顶部。
-
-## 3. 两种滚动意图
-
-| 动作 | 当前意图 | 后续行为 |
-| --- | --- | --- |
-| 停在底部 | 继续阅读 | 跟随新段落 |
-| 向上滚动 | 回看上文 | 保持原位 |
-| 点击向下箭头 | 回到最新 | 恢复跟随 |
-
-试着现在向上滚动，找到第二节。下面的内容仍在生成，阅读位置不应被抢走。
-
-## 4. 保留原文
-
-流式展示时，解析器可能会临时补全反引号。复制按钮不应该把这些临时字符一起写入剪贴板。
+| 事件 | 来源 | 会话 | 预期阅读行为 | 观察目标 |
+| --- | --- | --- | --- | --- |
+| message_chunk_${i} | agent_session_stream | workspace_preview_${i} | preserve_viewport_anchor | ${title} |
 
 \`\`\`typescript
-function append(previous: string, delta: string) {
-  return previous + delta;
-}
-\`\`\`
+const readingPosition = await workspace.sessions.get('workspace_preview_${i}').transcript.measureVisibleRange({ preserveSelection: true, followLatest: false });
+\`\`\``).join('\n\n');
 
-拼接片段时既不插入空格，也不删除换行。否则，一段看似正常的代码复制到编辑器以后，就可能不再是原来的代码。
-
-## 5. 从窄窗口回到宽窗口
-
-代码和表格可能比窗口更宽。水平滚动应该发生在它们自己的区域里，不能让输入框跟着整篇文章一起移动。正文则优先自然换行。
-
-**最后做一个小实验**：把窗口缩窄到编辑器旁边，再放大回来。看看你能否立刻找到刚才正在阅读的那一段。`;
-
-function* text(value: string, kind: 'text' | 'thought' = 'text'): Generator<SessionEvent> {
-  const chars = Array.from(value);
-  for (let i = 0; i < chars.length; i += 5) {
-    yield { kind, text: chars.slice(i, i + 5).join('') };
+type Step = SessionEvent | { kind: 'disconnect' };
+let nextKey = 0;
+function* timeline(sample: Sample): Generator<Step> {
+  function* tool(id: string, title: string, detail: string, failed = false): Generator<Step> {
+    yield { kind: 'tool', id, title, status: 'running' };
+    yield { kind: 'update', id, changes: { status: failed ? 'failed' : 'done', detail } };
   }
-}
-
-function* timeline(sample: Sample): Generator<SessionEvent> {
-  if (sample === 'Long read') {
-    yield* text(longRead);
-  } else {
-    yield* text('先确认工作目录，再检查入口文件和配置的关系。', 'thought');
-    yield* text('我先看一下项目的启动配置。');
-    yield { kind: 'tool', id: 'read', title: 'Read', status: 'running' };
-    yield { kind: 'update', id: 'read', changes: { title: 'Read src/main.rs', detail: 'src-tauri/src/main.rs\n\nfn main() {\n    tauri::Builder::default()\n        .run(tauri::generate_context!())\n        .expect("Failed to run Cap");\n}' } };
-    yield { kind: 'update', id: 'read', changes: { status: 'done' } };
-    if (sample === 'Paths & links') {
-      yield* text(paths);
-    } else {
-      yield { kind: 'tool', id: 'check', title: 'Run cargo check', status: 'running', detail: 'cargo check' };
-      if (sample === 'Interrupted') {
-        yield { kind: 'update', id: 'check', changes: { status: 'failed', detail: 'Could not find Cargo.toml in the selected directory.' } };
-        yield* text('检查没有通过，已读取的文件内容仍然可用。我会先核对当前');
-        yield { kind: 'finish', result: 'interrupted' };
-        return;
-      }
-      yield { kind: 'update', id: 'check', changes: { status: 'done', detail: 'cargo check\nFinished dev profile in 0.83s' } };
-      yield* text(review);
-    }
+  switch (sample) {
+    case 'Showcase':
+      yield { kind: 'thought', text: '先检查启动器和会话控制器之间的调用顺序，再对照目录校验逻辑。' };
+      yield { kind: 'text', text: '我先看一下启动入口。' };
+      yield* tool('read', 'Read src/main.tsx', 'function connect(resume: boolean) {\n  ...\n}');
+      yield* tool('search', 'Find directory checks', 'src-tauri/src/main.rs: validate_directory');
+      yield { kind: 'text', text: review };
+      break;
+    case 'Long Read': yield { kind: 'text', text: longRead }; break;
+    case 'Tool Calls':
+      yield { kind: 'thought', text: 'Check the existing fallback before editing the loader.' };
+      yield* tool('read', 'Read src/settings.ts', 'export const load = () => JSON.parse(localStorage.settings);');
+      yield { kind: 'text', text: 'The loader assumes the key exists. I’ll add a default.' };
+      yield* tool('edit', 'Edit src/settings.ts', `- JSON.parse(localStorage.settings)\n+ JSON.parse(localStorage.settings ?? '{}')`);
+      yield* tool('test', 'Run pnpm test', Array.from({ length: 18 }, (_, i) => `PASS settings fixture ${i + 1}`).join('\n'));
+      yield { kind: 'text', text: 'All 18 settings fixtures passed.' };
+      break;
+    case 'Permission':
+      yield { kind: 'permission', key: ++nextKey, id: 'check', changes: { title: 'Run command', input: 'echo CAP_DEMO' }, options: [
+        { optionId: 'deny', kind: 'reject_once', name: 'Reject' }, { optionId: 'allow', kind: 'allow_once', name: 'Allow once' },
+      ] };
+      return;
+    case 'Long Running':
+      yield { kind: 'text', text: 'Checking 32 packages in dependency order.' };
+      for (let i = 1; i <= 32; i++) yield* tool(String(i), `Check package ${i}`, 'No diagnostics.');
+      yield { kind: 'text', text: 'All packages passed.' };
+      break;
+    case 'Tool Failure':
+      yield* tool('check', 'Run cargo check', 'Could not find Cargo.toml in the selected directory.', true);
+      yield { kind: 'text', text: 'The workspace root has no manifest. Try `cargo check --manifest-path src-tauri/Cargo.toml`.' };
+      break;
+    case 'Disconnected':
+      yield { kind: 'text', text: 'I found a lockfile. Let me check the dependency tree.' };
+      yield { kind: 'tool', id: 'tree', title: 'Run cargo tree', status: 'running' };
+      yield { kind: 'disconnect' };
+      return;
   }
   yield { kind: 'finish', result: 'done' };
 }
 
-let nextKey = 0;
+function* stream(sample: Sample, instant: boolean): Generator<Step> {
+  for (const step of timeline(sample)) {
+    if (!instant && (step.kind === 'text' || step.kind === 'thought')) {
+      const chars = Array.from(step.text);
+      for (let i = 0; i < chars.length; i += 5) yield { ...step, text: chars.slice(i, i + 5).join('') };
+    } else yield step;
+  }
+}
 
-export function play({ sample, speed }: Simulation, emit: (event: SessionEvent) => void) {
-  const events = timeline(sample);
-  let timer: number;
-  let pending: number | undefined;
-  function choose(key: number, option: string) {
-    if (pending !== key) return;
-    pending = undefined;
-    window.clearTimeout(timer);
-    emit({ kind: 'resolved', key, option });
-    timer = window.setTimeout(() => {
-      emit({ kind: 'update', id: 'check', changes: { status: option === 'allow' ? 'done' : 'failed' } });
-      emit({ kind: 'finish', result: 'done' });
-    }, speed === 'Instant' ? 0 : 600);
-  }
-  function request() {
-    const key = pending = ++nextKey;
-    emit({ kind: 'permission', key, id: 'check', changes: { title: 'Run command', input: 'echo CAP_DEMO' }, options: [
-      { optionId: 'deny', kind: 'reject_once', name: 'Reject' }, { optionId: 'allow', kind: 'allow_once', name: 'Allow once' },
-    ] });
-    if (sample === 'Permission') return;
-    timer = window.setTimeout(() => {
+export function createMock(emit: (event: AgentEvent) => void, settings: () => Simulation): AgentSession {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let pending: { key: number; turn: number } | undefined;
+  function clear() { clearTimeout(timer); pending = undefined; }
+  function send(turn: number, event: SessionEvent) { emit({ kind: 'turn', turn, event }); }
+  return {
+    async start(_, preferences) {
+      if (preferences.use_proxy && preferences.check_proxy) await invoke('check_proxy', { settings: preferences });
+      emit({ kind: 'ready', id: 'mock' });
+    },
+    async prompt(turn) {
+      const { sample, speed } = settings();
+      const instant = speed === 'Instant';
+      const events = stream(sample, instant);
+      function next() {
+        for (;;) {
+          const step = events.next().value;
+          if (!step) return;
+          if (step.kind === 'disconnect') return emit({ kind: 'failed', message: 'Mock agent disconnected.' });
+          send(turn, step);
+          if (step.kind === 'permission') { pending = { key: step.key, turn }; return; }
+          if (step.kind === 'finish') return;
+          if (!instant) { timer = setTimeout(next, step.kind === 'text' || step.kind === 'thought' ? 42 : 450); return; }
+        }
+      }
+      next();
+    },
+    async stop(turn) { clear(); send(turn, { kind: 'finish', result: 'stopped' }); },
+    async choose(key, option) {
+      if (pending?.key !== key) throw new Error('Approval is no longer available.');
+      const { turn } = pending;
       pending = undefined;
-      if (sample === 'Expiry') emit({ kind: 'resolved', key, option: null });
-      emit({ kind: 'finish', result: sample === 'Expiry' ? 'done' : 'interrupted' });
-    }, 3500);
-  }
-  function next() {
-    const event = events.next().value;
-    if (!event) return;
-    emit(event);
-    if (event.kind !== 'finish') {
-      timer = window.setTimeout(next, event.kind === 'text' || event.kind === 'thought' ? 58 : 450);
-    }
-  }
-  const approval = ['Permission', 'Expiry', 'Disconnect'].includes(sample);
-  if (speed === 'Normal') timer = window.setTimeout(approval ? request : next, 180);
-  else if (approval) request();
-  else for (const event of events) emit(event);
-  return { choose, stop: () => window.clearTimeout(timer) };
+      send(turn, { kind: 'resolved', key, option });
+      send(turn, { kind: 'update', id: 'check', changes: { status: option === 'allow' ? 'done' : 'failed' } });
+      send(turn, { kind: 'finish', result: 'done' });
+    },
+    async close() { clear(); },
+  };
 }
