@@ -74,11 +74,11 @@ const Exchange = memo(function Exchange({ turn, stopping }: { turn: Turn; stoppi
     {turn.notice && <p className="stop-note" role="status">{turn.notice}</p>}
     {turn.status === 'stopped' && <p className="stop-note" role="status">Stopped by you</p>}
     {turn.status === 'interrupted' && <p className="stop-note" role="alert">Connection lost. Partial reply preserved.</p>}
-    <div className="result">
-      {running && <span className={waiting ? 'waiting' : undefined}>{stopping ? 'Stopping…' : waiting ? 'Waiting for permission…' : 'Generating…'}</span>}
+    {!waiting && <div className="result">
+      {running && <span>{stopping ? 'Stopping…' : 'Generating…'}</span>}
       {reply && <CopyButton text={reply} label="Copy reply as Markdown" showLabel />}
       {turn.finishedAt !== undefined && <Timestamp at={turn.finishedAt} />}
-    </div>
+    </div>}
   </article>;
 });
 

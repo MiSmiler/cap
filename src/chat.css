@@ -12,7 +12,7 @@
   gap: 8px;
 }
 .chat header {
-  background: var(--surface);
+  background: var(--canvas);
   border-bottom: 1px solid var(--line);
   padding: 6px 12px;
   color: var(--muted);
@@ -47,7 +47,12 @@
 }
 .user-message { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; margin-bottom: 7px; }
 .prompt-meta { display: flex; align-items: center; gap: 8px; }
-.transcript time { font-size: 12px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.transcript time, .elapsed {
+  font-size: 10px;
+  color: light-dark(#686f77, #9ca3ad);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 .result:has(time) { justify-content: flex-end; }
 .prompt {
   max-width: 85%;
@@ -92,8 +97,8 @@
 .activity summary:hover { color: var(--ink); }
 .tool-title { min-width: 0; }
 .tool-status { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-.elapsed { margin-left: auto; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.elapsed, .tool-toggle { color: var(--muted); }
+.elapsed { margin-left: auto; }
+.tool-toggle { color: var(--muted); }
 .activity[open] .tool-toggle { transform: rotate(180deg); }
 .activity[open] .disclosure { transform: rotate(90deg); }
 .activity pre { white-space: pre-wrap; border-left: 2px solid var(--line); padding-left: 14px; margin: 6px 0 12px 6px; }

@@ -1,5 +1,5 @@
 import { createContext, useContext, useState } from 'react';
-import { TriangleAlert } from 'lucide-react';
+import { Check, ChevronRight, TriangleAlert, X } from 'lucide-react';
 import type { Permission, Tool } from './session';
 import './approval.css';
 
@@ -37,17 +37,21 @@ export function Approval({ tool, request }: { tool: Tool; request: Permission })
     catch { setError(true); setSending(false); }
   }
   return <section className="approval" aria-label={`Permission required: ${tool.title}`}>
-    <div className="approval-heading" role="status"><TriangleAlert size={16} aria-hidden="true" />Permission required</div>
+    <div className="approval-heading" role="status">
+      <TriangleAlert size={14} aria-hidden="true" />
+      <div>Permission required <span>· {tool.title}</span></div>
+    </div>
     <div className="approval-body">
-      <strong>{tool.title}</strong>
       {preview && <pre>{preview}</pre>}
       {tool.detail && tool.detail !== preview && <pre>{tool.detail}</pre>}
       {command && <details><summary>Details</summary><pre>{tool.input}</pre></details>}
       <div className="approval-options">
         {request.options.map(item => {
           const hint = scope(item);
+          const Icon = item.kind.startsWith('allow_') ? Check : item.kind.startsWith('reject_') ? X : ChevronRight;
           return <button key={item.optionId} disabled={!choose || sending} onClick={() => select(item.optionId)}>
-            {item.name}{hint && <small>{hint}</small>}
+            <Icon size={14} aria-hidden="true" />
+            <span>{item.name}{hint && <small>{hint}</small>}</span>
           </button>;
         })}
       </div>

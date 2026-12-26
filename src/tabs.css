@@ -1,11 +1,35 @@
 .workspace { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
 .workspace nav, .tabs, .tab { display: flex; align-items: center; gap: 4px; }
-.workspace nav { padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--surface); }
-.tabs { overflow-x: auto; scrollbar-width: thin; }
-.tab { gap: 0; flex: 0 1 180px; min-width: 108px; border: 1px solid transparent; border-radius: 5px; color: var(--muted); }
-.tab[data-active=true] { background: var(--canvas); border-color: var(--line); color: var(--ink); }
+.workspace nav { padding: 5px 8px 0 0; gap: 0; background: light-dark(#e9ebed, #2b2d31); }
+.tabs { gap: 0; padding-inline: 7px; overflow-x: auto; scrollbar-width: none; scroll-padding-inline: 7px; }
+.tab {
+  position: relative;
+  gap: 0;
+  width: 172px;
+  min-width: 104px;
+  height: 30px;
+  padding-inline: 2px;
+  border-radius: 7px 7px 0 0;
+  color: var(--muted);
+}
+.tab[data-active=true] { z-index: 1; background: var(--canvas); color: var(--ink); }
+.tab[data-active=true]::before, .tab[data-active=true]::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: 7px;
+  height: 7px;
+  pointer-events: none;
+  background: radial-gradient(circle at top left, transparent 6.5px, var(--canvas) 7px);
+}
+.tab[data-active=true]::before { right: 100%; }
+.tab[data-active=true]::after { left: 100%; transform: scaleX(-1); }
+.tab[data-active=false] + .tab[data-active=false]::before {
+  content: ''; position: absolute; left: 0; height: 14px; width: 1px;
+  background: light-dark(#c7cbd0, #484b50);
+}
 .tab-title { text-align: left; overflow: hidden; text-overflow: ellipsis; flex: 1; height: 28px; background: transparent; border: none; padding-right: 0; }
-.tab[data-active=false]:hover { background: light-dark(#e9ebec, #32353a); }
+.tab[data-active=false]:hover { background: light-dark(#f3f4f5, #35383d); }
 .tab .tab-title:hover:enabled, .tab .icon:hover:enabled { background: transparent; }
 .tab .icon { position: relative; width: 28px; height: 28px; }
 .tab .icon:hover::before {

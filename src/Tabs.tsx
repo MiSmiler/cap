@@ -130,7 +130,9 @@ export function Tabs({ children, settings }: { children: (report: Report) => Rea
 
   return <div className="workspace">
     <nav aria-label="Sessions">
-      <div className="tabs">{tabs.map(tab => {
+      <div className="tabs" onWheel={event => {
+        if (!event.ctrlKey && !event.shiftKey && !event.deltaX) event.currentTarget.scrollLeft += event.deltaY;
+      }}>{tabs.map(tab => {
         const status = tab.unread && tab.status === 'Idle' ? 'Unread' : tab.status;
         return <div className="tab" key={tab.id} ref={tab.id === active ? selected : null} data-active={tab.id === active}>
           <button className="tab-title" title={`${tab.title} — ${status}`} aria-current={tab.id === active} onClick={() => select(tab.id)}>
