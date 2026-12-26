@@ -215,7 +215,7 @@ export function Chat({ directory, agent, connection, report, openSettings, retry
       directory, folder, agent,
       state: live.status,
       approval: pending ? goToApproval : undefined,
-      mock: connection.controls,
+      mock: connection.controls && { ...connection.controls, reset: retry },
     }} />
   </div>;
 }

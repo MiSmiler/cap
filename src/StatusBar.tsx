@@ -1,6 +1,7 @@
-import { Bot, CircleAlert, Folder, LoaderCircle, TriangleAlert } from 'lucide-react';
+import { Flyout } from './Flyout';
+import { Bot, X, CircleAlert, Folder, LoaderCircle, TriangleAlert } from 'lucide-react';
 import { SettingsButton } from './Settings';
-import { samples, type Sample } from './mock';
+import { samples, scenarios, type Simulation, type Sample } from './mock';
 import type { AgentView } from './agent';
 import './status.css';
 
@@ -10,7 +11,7 @@ type SessionInfo = {
   agent: string;
   state: AgentView['status'];
   approval?: () => void;
-  mock?: { sample: Sample; select: (sample: Sample) => void };
+  mock?: Simulation & { select(value: Simulation): void; run(): void; reset(): void };
 };
 
 function SessionStatus({ directory, folder, agent, state, approval, mock }: SessionInfo) {
@@ -18,11 +19,19 @@ function SessionStatus({ directory, folder, agent, state, approval, mock }: Sess
   const disconnected = state === 'Disconnected';
   return <>
     <div className="work-folder" title={directory}><Folder size={14} /><span>{folder}</span></div>
-    <div className="agent-name" title={agent} aria-label={agent}><Bot size={15} /><span>{agent}</span></div>
-    {import.meta.env.DEV && mock && <select aria-label="Sample" title={`Sample: ${mock.sample}`}
-      value={mock.sample} disabled={!ready && !disconnected} onChange={event => mock.select(event.target.value as Sample)}>
-      {samples.map(name => <option key={name}>{name}</option>)}
-    </select>}
+    {import.meta.env.DEV && mock ? <Flyout label="Mock Agent" className="agent-name" trigger={<><Bot size={15} /><span>{agent}</span></>}>
+      {close => <div className="mock-panel">
+        <header>Mock Agent<button aria-label="Close" onClick={close}><X size={15} /></button></header>
+        <label>Scenario<select value={mock.sample} onChange={event => mock.select({ sample: event.target.value as Sample, speed: mock.speed })}>
+          {samples.map(name => <option key={name}>{name}</option>)}
+        </select></label>
+        <p>{scenarios[mock.sample][1]}</p>
+        <div role="group" aria-label="Playback">{(['Instant', 'Normal'] as const).map(speed =>
+          <button key={speed} aria-pressed={speed === mock.speed} onClick={() => mock.select({ sample: mock.sample, speed })}>{speed}</button>)}</div>
+        <footer><button disabled={!ready && !disconnected} onClick={() => { close(); mock.reset(); }}>Reset Session</button>
+          <button disabled={!ready} onClick={() => { close(); mock.run(); }}>Run Scenario</button></footer>
+      </div>}
+    </Flyout> : <div className="agent-name" title={agent} aria-label={agent}><Bot size={15} /><span>{agent}</span></div>}
     {approval ? <button className="session-status waiting" onClick={approval} title="Go to permission request" aria-label="Go to permission request">
       <TriangleAlert size={14} /><span className="full-status">Waiting for permission</span><span className="short-status">Permission</span>
     </button> : <span role="status" title={state} aria-label={state} className={`session-status ${ready ? 'ready' : disconnected ? 'offline' : ''}`}>

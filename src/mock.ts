@@ -2,7 +2,11 @@ import { invoke } from '@tauri-apps/api/core';
 import type { AgentEvent, AgentSession } from './agent';
 import type { SessionEvent } from './session';
 
-export function createMock(emit: (event: AgentEvent) => void, sample: () => Sample): AgentSession {
+export type Simulation = { sample: Sample; speed: 'Instant' | 'Normal' };
+export let lastSimulation: Simulation = { sample: 'Project review', speed: 'Instant' };
+export function rememberSimulation(value: Simulation) { lastSimulation = value; }
+
+export function createMock(emit: (event: AgentEvent) => void, settings: () => Simulation): AgentSession {
   let playback: ReturnType<typeof play> | undefined;
   return {
     async start(_, settings) {
@@ -10,7 +14,7 @@ export function createMock(emit: (event: AgentEvent) => void, sample: () => Samp
       emit({ kind: 'ready', id: 'mock' });
     },
     async prompt(turn) {
-      playback = play(sample(), event => emit({ kind: 'turn', turn, event }));
+      playback = play(settings(), event => emit({ kind: 'turn', turn, event }));
     },
     async stop(turn) {
       playback?.stop();
@@ -23,6 +27,16 @@ export function createMock(emit: (event: AgentEvent) => void, sample: () => Samp
 
 export const samples = ['Project review', 'Paths & links', 'Long read', 'Interrupted', 'Permission', 'Expiry', 'Disconnect'] as const;
 export type Sample = typeof samples[number];
+
+export const scenarios: Record<Sample, [string, string]> = {
+  'Project review': ['Review the startup flow.', 'Check rich text and tool layout.'],
+  'Paths & links': ['List the project paths.', 'Inspect paths and links.'],
+  'Long read': ['Explain streaming.', 'Check reading position and scrolling.'],
+  Interrupted: ['Run the checks.', 'Inspect a partial response.'],
+  Permission: ['Run a command.', 'Inspect approval and rejection.'],
+  Expiry: ['Ask for approval.', 'Inspect expired approvals.'],
+  Disconnect: ['Run a command.', 'Inspect interrupted approvals.'],
+};
 
 const review = `## 启动流程
 
@@ -156,7 +170,7 @@ function* timeline(sample: Sample): Generator<SessionEvent> {
 
 let nextKey = 0;
 
-export function play(sample: Sample, emit: (event: SessionEvent) => void) {
+export function play({ sample, speed }: Simulation, emit: (event: SessionEvent) => void) {
   const events = timeline(sample);
   let timer: number;
   let pending: number | undefined;
@@ -168,7 +182,7 @@ export function play(sample: Sample, emit: (event: SessionEvent) => void) {
     timer = window.setTimeout(() => {
       emit({ kind: 'update', id: 'check', changes: { status: option === 'allow' ? 'done' : 'failed' } });
       emit({ kind: 'finish', result: 'done' });
-    }, 600);
+    }, speed === 'Instant' ? 0 : 600);
   }
   function request() {
     const key = pending = ++nextKey;
@@ -190,6 +204,9 @@ export function play(sample: Sample, emit: (event: SessionEvent) => void) {
       timer = window.setTimeout(next, event.kind === 'text' || event.kind === 'thought' ? 58 : 450);
     }
   }
-  timer = window.setTimeout(['Permission', 'Expiry', 'Disconnect'].includes(sample) ? request : next, 180);
+  const approval = ['Permission', 'Expiry', 'Disconnect'].includes(sample);
+  if (speed === 'Normal') timer = window.setTimeout(approval ? request : next, 180);
+  else if (approval) request();
+  else for (const event of events) emit(event);
   return { choose, stop: () => window.clearTimeout(timer) };
 }

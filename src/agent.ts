@@ -2,7 +2,7 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { applyEvent, replay, type HistoryItem, type SessionEvent, type Turn } from './session';
 import type { Preferences } from './Settings';
-import { createMock, type Sample } from './mock';
+import { createMock, lastSimulation, rememberSimulation, scenarios, type Simulation } from './mock';
 
 export type SessionEntry = { id: string; title?: string | null; updatedAt?: string | null };
 export type AgentEvent =
@@ -82,7 +82,8 @@ export function update(view: AgentView, event: AgentEvent, now: number): AgentVi
 export function useAgent() {
   const current = useRef<AgentSession | null>(null);
   const [view, setView] = useState<AgentView | null>(null);
-  const sample = useRef<Sample>('Project review');
+  const [simulation, setSimulation] = useState(lastSimulation);
+  const selected = useRef(simulation);
   const [mock, setMock] = useState(false);
   const active = useRef<number | null>(null);
 
@@ -95,7 +96,7 @@ export function useAgent() {
 
   async function start(directory: string, settings: Preferences | null, simulate: boolean, onReady: () => void, resume = false) {
     const previous = current.current;
-    const session = import.meta.env.DEV && simulate ? createMock(emit, () => sample.current) : acpSession(emit);
+    const session = import.meta.env.DEV && simulate ? createMock(emit, () => selected.current) : acpSession(emit);
     current.current = session;
     setMock(simulate);
     active.current = null;
@@ -177,9 +178,14 @@ export function useAgent() {
     await session.choose(key, option);
   }
 
-  const controls = mock ? { sample: sample.current, select(value: Sample) {
-    sample.current = value;
-    setView(prev => prev && { ...prev });
-  } } : undefined;
+  const controls = import.meta.env.DEV && mock ? {
+    ...simulation,
+    select(value: Simulation) {
+      selected.current = value;
+      setSimulation(value);
+      rememberSimulation(value);
+    },
+    run: () => prompt(scenarios[simulation.sample][0]),
+  } : undefined;
   return { view, start, load, disconnect, choose, prompt, stop, controls };
 }
