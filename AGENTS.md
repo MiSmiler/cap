@@ -6,6 +6,11 @@ Cap is a compact desktop ACP client for reading long conversations and working a
 - Use the existing control density and shared CSS variables. Keep menu rows, forms, titles and hover fills compact. Preserve click targets and visible keyboard focus. Never shrink reading text or the composer to make controls fit.
 - Run `pnpm test` and `pnpm build` for frontend changes. For Rust changes run `cargo fmt --check`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -D warnings` in `src-tauri`.
 
+## Domain knowledge
+
+- Before exploring the codebase or discussing product design, read `GLOSSARY.md` and relevant decisions in `docs/adr/` when present.
+- Use the glossary's terms in discussions, code, tests and documentation. Flag conflicts with existing ADRs before proposing or implementing a change.
+
 ## Visual review for user-visible changes
 
 1. Before editing, capture the affected views and other consumers of shared styles. Record which changes are intentional. See [visual checks](README.md#visual-checks) for reproducible offline captures.
