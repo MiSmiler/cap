@@ -1,5 +1,5 @@
 import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { LoaderCircle, Search, X } from 'lucide-react';
+import { Folder, LoaderCircle, Search, X } from 'lucide-react';
 import { OpenSessions } from './Tabs';
 import type { AgentView, SessionEntry } from './agent';
 import { useModal } from './useModal';
@@ -23,7 +23,9 @@ export function SessionPicker({ directory, view, load, cancel, reconnect }: {
   const disabled = !!view.loading || offline;
   const entries = useMemo(() => (view.entries ?? []).map(entry => ({ entry, name: title(entry), time: Date.parse(entry.updatedAt ?? '') }))
     .sort((a, b) => (b.time || 0) - (a.time || 0)), [view.entries]);
-  const matches = entries.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const folder = directory.split(/[\\/]/).filter(Boolean).at(-1) ?? directory;
+  const term = query.trim().toLowerCase();
+  const matches = entries.filter(({ name, entry }) => name.toLowerCase().includes(term) || entry.id.toLowerCase().includes(term));
   const selected = Math.min(index, matches.length - 1);
   useLayoutEffect(() => {
     dialog.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
@@ -57,7 +59,6 @@ export function SessionPicker({ directory, view, load, cancel, reconnect }: {
           }} />
         <button className="icon" aria-label="Close session picker" onClick={cancel}><X size={16} /></button>
       </div>
-      <div className="picker-folder" title={directory}>{directory}</div>
       {view.error && <div className="picker-error" role="alert">{view.error}
         {offline && <button onClick={() => { reconnect(); input.current?.focus(); }}>Reconnect</button>}
       </div>}
@@ -65,13 +66,19 @@ export function SessionPicker({ directory, view, load, cancel, reconnect }: {
       {view.entries && !matches.length && <p role="status">{entries.length ? 'No matching sessions.' : 'No sessions in this folder.'}</p>}
       <div id="session-options" role="listbox" aria-label="Sessions">
         {matches.map(({ entry, name, time }, i) => <button key={entry.id} id={`session-${i}`} role="option" tabIndex={-1}
-          title={name} aria-selected={selected === i} disabled={disabled} onMouseDown={event => event.preventDefault()}
+          title={`${name}\nSession ID: ${entry.id}${Number.isFinite(time) ? `\nUpdated: ${new Date(time).toLocaleString()}` : ''}`}
+          aria-selected={selected === i} disabled={disabled} onMouseDown={event => event.preventDefault()}
           onClick={() => choose(entry)}>
           <span>{name}</span>
           {view.loading === entry.id ? <LoaderCircle className="running" size={15} aria-label="Loading" />
-            : open.has(entry.id) ? <strong>Open</strong> : Number.isFinite(time) && <time dateTime={entry.updatedAt!}>{date.format(time)}</time>}
+            : open.has(entry.id) && <strong>Open</strong>}
+          {Number.isFinite(time) && <time dateTime={entry.updatedAt!}>{date.format(time)}</time>}
         </button>)}
       </div>
+      <footer className="picker-scope" title={directory}>
+        <Folder size={13} /><span>{folder}</span>
+        {view.entries && <small>{term ? `${matches.length} / ${entries.length}` : `${entries.length} ${entries.length === 1 ? 'session' : 'sessions'}`}</small>}
+      </footer>
     </div>
   </dialog>;
 }
