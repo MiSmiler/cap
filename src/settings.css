@@ -8,7 +8,7 @@
   background: transparent;
   border: none;
 }
-nav .settings-button { margin-left: auto; flex: none; }
+.status-bar .settings-button { flex: none; width: 26px; height: 26px; }
 .settings {
   width: min(390px, 100% - 24px);
   max-height: calc(100dvh - 24px);

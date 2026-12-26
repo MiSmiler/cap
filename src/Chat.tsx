@@ -1,7 +1,8 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, LoaderCircle, Square, TriangleAlert, X } from 'lucide-react';
 import { CopyButton, Markdown } from './Markdown';
-import { play, samples, type Sample } from './mock';
+import { play, type Sample } from './mock';
+import { StatusBar } from './StatusBar';
 import { applyEvent, type SessionEvent, type Turn } from './session';
 import { Approval, Choose } from './Approval';
 import type { Summary } from './Tabs';
@@ -155,12 +156,14 @@ function isImeKey(event: KeyboardEvent) {
   return event.isComposing || event.keyCode === 229;
 }
 
-export function Chat({ directory, agent, connection, report }: {
+export function Chat({ directory, agent, connection, report, openSettings }: {
+  openSettings: () => void;
   directory: string;
   connection: ReturnType<typeof useAgent>;
   agent: string;
   report: (summary: Summary) => void;
 }) {
+  const chat = useRef<HTMLDivElement>(null);
   const [mockTurns, setTurns] = useState<Turn[]>([]);
   const live = connection.view;
   const turns = live?.turns ?? mockTurns;
@@ -222,33 +225,33 @@ export function Chat({ directory, agent, connection, report }: {
     field.current?.focus();
   }
 
-  return <div className="chat">
-    <header>
-      <strong title={directory}>{folder}</strong>
-      <span>{live ? agent : 'Simulated'}</span>
-      <span className={`session-status${pending ? ' waiting' : ''}`}>{pending ? 'Waiting for permission' : live?.status ?? 'Mock'}</span>
-    </header>
+  function goToApproval() {
+    chat.current?.querySelector('.approval')?.scrollIntoView({ block: 'center' });
+  }
+
+  return <div className="chat" ref={chat}>
     <Choose.Provider value={live ? live.status === 'Working…' ? connection.choose : null : async (key, option) => playback.current?.choose(key, option)}>
       <History turns={turns} live={live} pending={pending} />
     </Choose.Provider>
-    <div className="column composer">
-      <textarea ref={field} rows={2} autoFocus placeholder="Message…" aria-label="Message"
+    <div className="column composer" onClick={event => {
+      if (event.target === event.currentTarget) field.current?.focus();
+    }}>
+      <textarea ref={field} rows={1} autoFocus placeholder="Message…" aria-label="Message"
         onKeyDown={event => {
           if (event.key !== 'Enter' || event.shiftKey || isImeKey(event.nativeEvent)) return;
           event.preventDefault();
           if (!event.repeat && !busy) send();
         }} />
-      <div className="composer-bar">
-        {live || !import.meta.env.DEV ? <span /> : <label>Sample
-          <select value={sample} disabled={busy} onChange={event => setSample(event.target.value as Sample)}>
-            {samples.map(name => <option key={name}>{name}</option>)}
-          </select>
-        </label>}
-        <button className="submit" title={busy ? 'Stop (Esc)' : 'Send (Enter)'} aria-label={busy ? 'Stop' : 'Send'}
-          disabled={busy ? !!live && live.status !== 'Working…' : !draft.trim() || (!!live && live.status !== 'Ready')} onClick={busy ? stop : send}>
-          {busy ? <Square size={13} fill="currentColor" /> : <ArrowUp size={17} />}
-        </button>
-      </div>
+      <button className="submit" title={busy ? 'Stop (Esc)' : 'Send (Enter)'} aria-label={busy ? 'Stop' : 'Send'}
+        disabled={busy ? !!live && live.status !== 'Working…' : !draft.trim() || (!!live && live.status !== 'Ready')} onClick={busy ? stop : send}>
+        {busy ? <Square size={13} fill="currentColor" /> : <ArrowUp size={17} />}
+      </button>
     </div>
+    <StatusBar settings={openSettings} session={{
+      directory, folder, agent: live ? agent : 'Mock',
+      state: live?.status ?? (busy ? 'Working…' : failed ? 'Disconnected' : 'Ready'),
+      approval: pending ? goToApproval : undefined,
+      mock: live ? undefined : { sample, select: setSample },
+    }} />
   </div>;
 }

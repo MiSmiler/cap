@@ -1,0 +1,57 @@
+.panel:not([hidden]):has(> main) { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.panel > main { overflow: auto; }
+.status-bar, .work-folder, .agent-name, .session-status {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 5px;
+  white-space: nowrap;
+}
+.status-bar { height: 34px; gap: 12px; padding-left: 4px; font-size: 12px; color: var(--muted); }
+.status-bar svg, .agent-name { flex: none; }
+.work-folder { max-width: 45%; }
+.work-folder span, .session-status span { overflow: hidden; text-overflow: ellipsis; }
+.status-bar select {
+  appearance: auto;
+  width: auto;
+  flex: none;
+  field-sizing: content;
+  min-width: 72px;
+  height: 23px;
+  padding: 0 3px;
+  border: none;
+  background: transparent;
+  color: inherit;
+}
+.status-bar select:hover:enabled { background: var(--surface); }
+.status-bar select:focus-visible { outline: 1px solid var(--muted); }
+.status-bar option { background: var(--canvas); }
+.session-status { flex-shrink: 0; margin-left: auto; max-width: 50%; }
+.short-status { display: none; }
+.session-status.ready i { width: 6px; height: 6px; border-radius: 50%; background: light-dark(#548567, #85b395); }
+.session-status.offline { color: var(--error); }
+.session-status.waiting { height: 24px; padding: 0 4px; border: none; color: var(--attention); background: transparent; }
+.session-status.waiting:hover:enabled { background: var(--attention-bg); }
+.status-bar .settings-button:only-child { margin-left: auto; }
+.session-status + .settings-button { position: relative; }
+.session-status + .settings-button::before {
+  content: ''; position: absolute; left: -6px; width: 1px; height: 13px; background: var(--line);
+}
+@media (max-width: 560px) {
+  .status-bar { gap: 8px; }
+  .agent-name span { display: none; }
+  .session-status + .settings-button::before { left: -4px; }
+  .status-bar select { max-width: 108px; }
+  .full-status { display: none; }
+  .short-status { display: inline; }
+}
+@media (max-width: 440px) {
+  .session-status.ready span { display: none; }
+  .session-status { max-width: 40%; }
+  .status-bar:has(select) .agent-name { display: none; }
+}
+@media (max-width: 310px) {
+  .status-bar { gap: 5px; }
+  .session-status span, .agent-name, .session-status + .settings-button::before { display: none; }
+  .status-bar select { flex-shrink: 1; min-width: 44px; }
+}

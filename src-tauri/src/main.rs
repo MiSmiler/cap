@@ -37,6 +37,13 @@ async fn quit_app(app: tauri::AppHandle) {
 }
 
 fn main() {
+    let mut context = tauri::generate_context!();
+    if cfg!(windows) {
+        for window in &mut context.config_mut().app.windows {
+            window.decorations = false;
+            window.shadow = true;
+        }
+    }
     tauri::Builder::default()
         .manage(agent::Sessions::default())
         .on_window_event(|window, event| {
@@ -65,6 +72,6 @@ fn main() {
             settings::load_state,
             settings::remember_directory
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("Failed to run Cap");
 }

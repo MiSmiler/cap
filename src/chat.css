@@ -1,34 +1,23 @@
 .chat {
-  --gutter: clamp(14px, 4vw, 40px);
   --content-radius: 7px;
   height: 100%;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto auto;
   grid-template-columns: minmax(0, 1fr);
 }
-.chat header, .composer-bar, .composer-bar label, .activity summary, .result, .code-heading {
+.activity summary, .result, .code-heading {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.chat header {
-  background: var(--canvas);
-  border-bottom: 1px solid var(--line);
-  padding: 6px 12px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.chat header strong { overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
-.session-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 11px; }
-.chat header button { height: 27px; }
-.column { width: min(920px, 100% - 2 * var(--gutter)); margin-inline: auto; }
+.column { width: min(920px, 100vw - 2 * clamp(17px, 4vw, 40px)); max-width: 100%; margin-inline: auto; }
 .history {
   position: relative;
   min-height: 0;
   background: var(--canvas);
 }
 /* Keep absolutely positioned message content inside the scrollable viewport. */
-.viewport { position: relative; height: 100%; overflow-y: auto; overscroll-behavior-y: contain; }
+.viewport { position: relative; height: 100%; overflow-y: auto; scrollbar-gutter: stable both-edges; overscroll-behavior-y: contain; }
 .transcript { padding-block: 22px 10px; font-size: var(--text); line-height: 1.72; overflow-wrap: anywhere; }
 .empty { max-width: 330px; margin: 12vh auto 0; text-align: center; }
 .empty p { color: var(--muted); font-size: 14px; margin-top: 6px; }
@@ -159,17 +148,27 @@
 .markdown tbody tr:last-child td { border-bottom: 0; }
 .markdown thead, .markdown tr:nth-child(even) { background: var(--surface); }
 .composer {
-  width: 100%;
-  padding: 10px max(12px, 50% - 460px) 8px;
-  background: var(--surface);
-  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-block: 6px 4px;
+  padding: 9px 10px 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--canvas);
+  box-shadow: 0 2px 6px #0000000a;
+  cursor: text;
 }
-.composer:focus-within { border-top-color: light-dark(#999fa3, #777e86); }
+.composer:focus-within {
+  border-color: light-dark(#999fa3, #777e86);
+  box-shadow: 0 2px 7px #00000012;
+}
 .composer textarea {
   display: block;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   field-sizing: content;
-  min-height: 3em;
+  min-height: 1.5em;
   max-height: 32vh;
   resize: none;
   padding: 0;
@@ -179,12 +178,7 @@
   background: transparent;
   font: var(--text)/1.5 'Segoe UI', system-ui, sans-serif;
 }
-.composer-bar { justify-content: space-between; margin-top: 3px; }
-.composer-bar label { margin: 0; font-size: 12px; }
-.composer-bar select { appearance: auto; width: auto; height: 26px; padding: 0 4px; background: var(--canvas); }
-.submit { display: grid; place-items: center; padding: 0; width: 30px; height: 30px; border-radius: 7px; }
+.submit { display: grid; place-items: center; flex: none; align-self: flex-end; padding: 0; width: 30px; height: 30px; border-radius: 7px; border-color: transparent; }
 .submit:enabled { color: var(--canvas); background: light-dark(#373a3d, #d6d9de); border-color: transparent; }
 .submit:hover:enabled { background: light-dark(#161819, #fff); }
 .activity .decision { padding: 4px 8px; color: var(--muted); }
-.session-status.waiting { flex: none; }
-@media (max-width: 410px) { .chat header strong + span { display: none; } }

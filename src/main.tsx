@@ -5,6 +5,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { ChevronDown, FolderOpen } from 'lucide-react';
 import './style.css';
 import { Chat } from './Chat';
+import { StatusBar } from './StatusBar';
 import { useAgent } from './agent';
 import { Tabs, type Summary } from './Tabs';
 import { SettingsDialog, applyAppearance, type Preferences } from './Settings';
@@ -101,7 +102,8 @@ function StartSession({ initialDirectory, settings, onStart }: {
   );
 }
 
-function Session({ initialDirectory, settings, configured, remember, report }: {
+function Session({ initialDirectory, settings, configured, remember, report, openSettings }: {
+  openSettings: () => void;
   initialDirectory: string; settings: Preferences; configured: boolean;
   remember: (directory: string) => void; report: (summary: Summary) => void;
 }) {
@@ -121,8 +123,11 @@ function Session({ initialDirectory, settings, configured, remember, report }: {
     setDirectory(path);
     remember(path);
   }
-  return directory ? <Chat directory={directory} agent={agent} connection={live} report={report} />
-    : <StartSession initialDirectory={initialDirectory} settings={settings} onStart={start} />;
+  return directory ? <Chat directory={directory} agent={agent} connection={live} report={report} openSettings={openSettings} />
+    : <>
+      <StartSession initialDirectory={initialDirectory} settings={settings} onStart={start} />
+      <StatusBar settings={openSettings} />
+    </>;
 }
 
 function App({ initial, lastDirectory, warning, configLoaded }: {
@@ -137,8 +142,9 @@ function App({ initial, lastDirectory, warning, configLoaded }: {
     setDirectory(path);
     invoke('remember_directory', { directory: path }).catch(() => setNotice('Could not remember the working directory.'));
   }
+  const openSettings = () => setEditing(true);
   return <>
-    <Tabs settings={() => setEditing(true)}>{report => <Session initialDirectory={directory} settings={settings}
+    <Tabs settings={openSettings}>{report => <Session initialDirectory={directory} settings={settings} openSettings={openSettings}
       configured={configured} remember={remember} report={report} />}</Tabs>
     {notice && <div className="notice" role="alert">{notice}<button onClick={() => setNotice('')}>Dismiss</button></div>}
     {editing && <SettingsDialog initial={settings} onClose={saved => {

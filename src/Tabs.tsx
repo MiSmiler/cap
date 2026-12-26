@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { invoke, isTauri } from '@tauri-apps/api/core';
-import { Plus, X } from 'lucide-react';
-import { SettingsButton } from './Settings';
+import { Copy, Minus, Plus, Square, X } from 'lucide-react';
 import './tabs.css';
 
 export type Summary = {
@@ -46,6 +45,37 @@ function Confirmation({ target, tabs, cancel, close }: { target: Target; tabs: T
   </dialog>;
 }
 
+function WindowControls({ quit }: { quit: () => void }) {
+  const [visible, setVisible] = useState(false);
+  const [maximized, setMaximized] = useState(false);
+  useEffect(() => {
+    if (!isTauri()) return;
+    const win = getCurrentWindow();
+    let frame = 0;
+    function sync() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => { void win.isMaximized().then(setMaximized); });
+    }
+    void win.isDecorated().then(decorated => setVisible(!decorated));
+    sync();
+    window.addEventListener('resize', sync);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize', sync);
+    };
+  }, []);
+  if (!visible) return null;
+  const win = getCurrentWindow();
+  const label = maximized ? 'Restore' : 'Maximize';
+  return <div className="window-controls">
+    <button title="Minimize" aria-label="Minimize" onClick={() => win.minimize()}><Minus size={15} /></button>
+    <button title={label} aria-label={label} onClick={() => win.toggleMaximize()}>
+      {maximized ? <Copy size={12} /> : <Square size={12} />}
+    </button>
+    <button className="quit" title="Close window" aria-label="Close window" onClick={quit}><X size={16} /></button>
+  </div>;
+}
+
 export function Tabs({ children, settings }: { children: (report: Report) => ReactNode; settings: () => void }) {
   const [tabs, setTabs] = useState([blank(1)]);
   const [active, setActive] = useState(1);
@@ -60,7 +90,15 @@ export function Tabs({ children, settings }: { children: (report: Report) => Rea
       unread: background && (tab.unread || (busy(tab) && summary.status === 'Idle' && summary.conversation)),
     }));
   }, []);
-  useLayoutEffect(() => { selected.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' }); }, [active]);
+  useLayoutEffect(() => {
+    const tab = selected.current;
+    if (!tab?.parentElement) return;
+    const reveal = () => tab.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(tab.parentElement);
+    return () => observer.disconnect();
+  }, [active]);
 
   function select(id: number) {
     current.current = id;
@@ -129,7 +167,7 @@ export function Tabs({ children, settings }: { children: (report: Report) => Rea
   });
 
   return <div className="workspace">
-    <nav aria-label="Sessions">
+    <nav aria-label="Sessions" data-tauri-drag-region="deep">
       <div className="tabs" onWheel={event => {
         if (!event.ctrlKey && !event.shiftKey && !event.deltaX) event.currentTarget.scrollLeft += event.deltaY;
       }}>{tabs.map(tab => {
@@ -142,7 +180,8 @@ export function Tabs({ children, settings }: { children: (report: Report) => Rea
         </div>;
       })}</div>
       <button className="icon" title="New tab (Ctrl+T)" aria-label="New tab" onClick={add}><Plus size={16} /></button>
-      <SettingsButton onOpen={settings} />
+      <div className="drag-space" data-tauri-drag-region="true" />
+      <WindowControls quit={() => request('window')} />
     </nav>
     {tabs.map(tab => <Panel key={tab.id} id={tab.id} active={tab.id === active} update={update}>{children}</Panel>)}
     {closeError && <div className="notice" role="alert">Could not close Cap. Please try again.<button onClick={() => setCloseError(false)}>Dismiss</button></div>}

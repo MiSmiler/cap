@@ -1,6 +1,20 @@
 .workspace { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
 .workspace nav, .tabs, .tab { display: flex; align-items: center; gap: 4px; }
-.workspace nav { padding: 5px 8px 0 0; gap: 0; background: light-dark(#e9ebed, #2b2d31); }
+.workspace nav { height: 36px; align-items: flex-end; gap: 0; background: light-dark(#e9ebed, #2b2d31); user-select: none; }
+.workspace nav > .icon { margin-bottom: 2px; }
+.drag-space { flex: 1 0 32px; height: 100%; }
+.window-controls { display: flex; flex: none; height: 100%; }
+.window-controls button {
+  display: grid; place-items: center; width: clamp(32px, 9vw, 46px); height: 100%;
+  padding: 0; border: none; border-radius: 0; background: transparent;
+}
+.window-controls svg { stroke-width: 1.6; }
+.window-controls button:hover:enabled { background: light-dark(#00000010, #ffffff18); }
+.window-controls .quit:hover:enabled { background: #c42b1c; color: white; }
+@media (max-width: 300px) {
+  .drag-space { flex-basis: 14px; }
+  .window-controls button { width: 26px; }
+}
 .tabs { gap: 0; padding-inline: 7px; overflow-x: auto; scrollbar-width: none; scroll-padding-inline: 7px; }
 .tab {
   position: relative;
