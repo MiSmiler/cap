@@ -73,6 +73,13 @@ button:disabled { color: #83888c; cursor: default; }
 .launcher .status-bar { margin-top: 6px; }
 .launcher .work-folder { background: transparent; padding: 0 3px; border: none; height: 24px; }
 .launcher .agent { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.launcher .agent select {
+  width: auto; field-sizing: content; height: 24px; padding: 0 3px;
+  border: 0; background: transparent; color: inherit;
+}
+.launcher .agent select:hover { background: var(--surface); }
+.launcher .agent select:focus-visible { outline: 1px solid var(--muted); }
+.launcher .agent option { background: var(--canvas); }
 .launcher .settings-button { margin-left: auto; }
 .folder-picker { width: min(420px, 95vw); border: 1px solid var(--line); border-radius: 9px; padding: 0; background: var(--canvas); color: inherit; }
 .folder-picker::backdrop { background: #0002; }
@@ -84,6 +91,5 @@ button:disabled { color: #83888c; cursor: default; }
 .recent-folders span, .recent-folders small { display: block; overflow: hidden; text-overflow: ellipsis; }
 .recent-folders small { color: var(--muted); }
 .folder-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 12px; }
-select { appearance: none; }
 .primary { padding-inline: 14px; font-weight: 500; }
 .primary:enabled { border-color: light-dark(#babec1, #737880); }
