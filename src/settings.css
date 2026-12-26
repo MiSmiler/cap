@@ -8,8 +8,7 @@
   background: transparent;
   border: none;
 }
-main + .settings-button { position: fixed; top: 10px; right: 12px; }
-.chat header .settings-button { margin-left: auto; flex: none; }
+nav .settings-button { margin-left: auto; flex: none; }
 .settings {
   width: min(390px, 100% - 24px);
   max-height: calc(100dvh - 24px);

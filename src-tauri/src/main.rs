@@ -30,6 +30,12 @@ async fn validate_directory(directory: String) -> Result<(), &'static str> {
     .map_err(|_| "Could not check the folder. Please try again.")?
 }
 
+#[tauri::command]
+async fn quit_app(app: tauri::AppHandle) {
+    app.state::<agent::Sessions>().stop_all().await;
+    app.exit(0);
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(agent::Sessions::default())
@@ -47,10 +53,12 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             validate_directory,
+            quit_app,
             agent::start_agent,
             agent::end_agent,
             agent::send_prompt,
             agent::cancel_prompt,
+            agent::choose_permission,
             settings::load_settings,
             settings::check_proxy,
             settings::save_settings,

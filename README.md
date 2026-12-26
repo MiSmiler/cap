@@ -1,8 +1,10 @@
 # Cap
 
-A desktop ACP client. In this Windows preview, starting an Antigravity session launches `agy acp` from PATH in the selected directory. Cap negotiates ACP v1 and creates a session. Messages go to the real agent, which can use tools in the working directory. Explicit permission requests are cancelled until approval controls are available. Use Esc to request cancellation; previously completed actions are not undone. Choose **Mock** in development to try scripted replies without starting an agent.
+A desktop ACP client. In this Windows preview, starting an Antigravity session launches `agy acp` from PATH in the selected directory. Cap negotiates ACP v1 and creates a session. Messages go to the real agent, which can use tools in the working directory. When a tool requests permission, inspect the operation and select one of the agent's options next to the tool. Approval is not proof of execution. Use Esc to request cancellation; previously completed actions are not undone. Choose **Mock** in development to try scripted replies without starting an agent.
 
-Select a sample below the composer and send any text. Try **Project review** for tool updates and code, **Paths & links** for file references, **Long read** for scrolling, or **Interrupted** for a partial response. Enter sends, Shift+Enter inserts a line break, and Esc stops playback. The prompt is displayed verbatim and does not change the script.
+Each started tab owns an independent process. Use Ctrl+T to open a tab, Ctrl+Tab or Ctrl+Shift+Tab to switch, Ctrl+1 through Ctrl+8 to jump, Ctrl+9 for the last tab and Ctrl+W to close. A hollow dot indicates work, amber means permission required, blue means unread completion and red indicates an error. Closing a tab discards its messages and draft; Cap does not restore conversations.
+
+In Mock, select a sample below the composer and send any text. Try **Project review** for tool updates and code, **Paths & links** for file references, **Long read** for scrolling, **Interrupted** for a partial response, or **Permission**, **Expiry** and **Disconnect** for approval scenarios. Enter sends, Shift+Enter inserts a line break, and Esc stops playback. The prompt is displayed verbatim and does not change the script.
 
 ## Run on Windows
 
@@ -21,7 +23,8 @@ Use the desktop window, not the Vite URL. The native folder picker, directory va
 pnpm test
 pnpm build
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
-cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
+cargo test --manifest-path src-tauri/Cargo.toml --locked
+cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
 ```
 
 `pnpm build` checks TypeScript and builds the frontend only. To smoke-test the desktop app, enter a missing path, correct it to an absolute path containing spaces, cancel Browse, then start a session. Check the displayed path and repeat with another folder.

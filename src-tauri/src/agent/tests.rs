@@ -34,6 +34,193 @@ fn sets_cwd_and_child_only_proxy_overrides() {
     );
 }
 
+struct Peer {
+    actions: mpsc::Sender<Action>,
+    events: mpsc::UnboundedReceiver<Event>,
+    lines: tokio::io::Lines<BufReader<tokio::io::ReadHalf<tokio::io::DuplexStream>>>,
+    writer: tokio::io::WriteHalf<tokio::io::DuplexStream>,
+}
+
+impl Peer {
+    async fn send(&mut self, message: Value) {
+        self.writer
+            .write_all(format!("{message}\n").as_bytes())
+            .await
+            .unwrap();
+    }
+
+    async fn read(&mut self) -> Value {
+        serde_json::from_str(&self.lines.next_line().await.unwrap().unwrap()).unwrap()
+    }
+
+    async fn running() -> Self {
+        let (client, peer) = duplex(16384);
+        let (read, write) = split(client);
+        let transport = ByteStreams::new(write.compat_write(), read.compat());
+        let (tx, events) = mpsc::unbounded_channel();
+        let (actions, receiver) = mpsc::channel(4);
+        tokio::spawn(protocol(
+            transport,
+            env::temp_dir(),
+            Arc::new(move |event| {
+                let _ = tx.send(event);
+            }),
+            receiver,
+        ));
+        let (reader, writer) = split(peer);
+        let mut peer = Self {
+            actions,
+            events,
+            lines: BufReader::new(reader).lines(),
+            writer,
+        };
+        for result in [
+            json!({"protocolVersion":1,"agentCapabilities":{}}),
+            json!({"sessionId":"same"}),
+        ] {
+            let request = peer.read().await;
+            peer.send(json!({"jsonrpc":"2.0","id":request["id"],"result":result}))
+                .await;
+        }
+        assert_eq!(peer.events.recv().await, Some(Event::Creating));
+        assert_eq!(peer.events.recv().await, Some(Event::Ready));
+        let (accepted, ack) = oneshot::channel();
+        peer.actions
+            .send(Action::Prompt {
+                turn: 0,
+                text: "Test".into(),
+                accepted,
+            })
+            .await
+            .unwrap();
+        assert!(ack.await.unwrap());
+        assert_eq!(peer.read().await["method"], "session/prompt");
+        peer
+    }
+
+    async fn ask(&mut self, id: u32) {
+        self.send(json!({"jsonrpc":"2.0","id":id,"method":"session/request_permission","params":{"sessionId":"same","toolCall":{"toolCallId":"tool","title":"Read"},"options":[{"optionId":"deny","name":"Reject","kind":"reject_once"}]}})).await;
+    }
+
+    async fn key(&mut self) -> u64 {
+        let Some(Event::Turn {
+            event: Delta::Permission { key, .. },
+            ..
+        }) = self.events.recv().await
+        else {
+            panic!("Missing approval")
+        };
+        key
+    }
+
+    async fn deny(&self, key: u64) -> bool {
+        let (accepted, result) = oneshot::channel();
+        self.actions
+            .send(Action::Choose {
+                key,
+                option: "deny".into(),
+                accepted,
+            })
+            .await
+            .unwrap();
+        result.await.unwrap()
+    }
+
+    async fn cancelled(&mut self, key: u64, id: u32) {
+        let reply = self.read().await;
+        assert_eq!(reply["id"], id);
+        assert_eq!(reply["result"]["outcome"]["outcome"], "cancelled");
+        assert_eq!(
+            self.events.recv().await,
+            Some(Event::Turn {
+                turn: 0,
+                event: Delta::Resolved { key, option: None }
+            })
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn missing_cancel_acknowledgement_does_not_unlock_the_next_prompt() {
+    timeout(Duration::from_secs(20), async {
+        let mut peer = Peer::running().await;
+        peer.actions.send(Action::Cancel { turn: 0 }).await.unwrap();
+        assert_eq!(peer.read().await["method"], "session/cancel");
+        tokio::time::advance(Duration::from_secs(11)).await;
+        assert!(matches!(
+            peer.events.recv().await,
+            Some(Event::Turn {
+                event: Delta::Notice { .. },
+                ..
+            })
+        ));
+        let (accepted, ack) = oneshot::channel();
+        peer.actions
+            .send(Action::Prompt {
+                turn: 1,
+                text: "Busy".into(),
+                accepted,
+            })
+            .await
+            .unwrap();
+        assert!(!ack.await.unwrap());
+        peer.ask(65).await;
+        assert_eq!(
+            peer.read().await["result"]["outcome"]["outcome"],
+            "cancelled"
+        );
+        peer.writer.shutdown().await.unwrap();
+        assert!(matches!(
+            peer.events.recv().await,
+            Some(Event::Failed { .. })
+        ));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn withdraws_a_permission_without_ending_the_turn() {
+    timeout(Duration::from_secs(3), async {
+        let mut peer = Peer::running().await;
+        peer.ask(71).await;
+        let key = peer.key().await;
+        peer.send(json!({"jsonrpc":"2.0","method":"$/cancel_request","params":{"requestId":71}}))
+            .await;
+        peer.cancelled(key, 71).await;
+        assert!(!peer.deny(key).await);
+        peer.ask(72).await;
+        let next = peer.key().await;
+        assert!(peer.deny(next).await);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn isolates_identical_ids_and_expires_replaced_and_finished_requests() {
+    timeout(Duration::from_secs(3), async {
+        let (mut a, mut b) = tokio::join!(Peer::running(), Peer::running());
+        a.ask(41).await;
+        b.ask(41).await;
+        let (old, other) = tokio::join!(a.key(), b.key());
+        assert!(!a.deny(other).await);
+        assert!(b.deny(other).await);
+        assert_eq!(b.read().await["result"]["outcome"]["optionId"], "deny");
+        a.ask(42).await;
+        a.cancelled(old, 41).await;
+        let new = a.key().await;
+        assert!(!a.deny(old).await);
+        a.send(json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"same","update":{"sessionUpdate":"tool_call_update","toolCallId":"tool","status":"failed"}}})).await;
+        a.cancelled(new, 42).await;
+        assert!(!a.deny(new).await);
+        assert!(matches!(a.events.recv().await, Some(Event::Turn { event: Delta::Update { .. }, .. })));
+        drop(b);
+        a.send(json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"same","update":{"sessionUpdate":"session_info_update","title":"Review"}}})).await;
+        assert_eq!(a.events.recv().await, Some(Event::Title { title: "Review".into() }));
+    }).await.unwrap();
+}
+
 #[tokio::test]
 async fn handles_immediate_updates_permissions_and_repeated_prompts() {
     let (client, peer) = duplex(16384);
@@ -86,11 +273,36 @@ async fn handles_immediate_updates_permissions_and_repeated_prompts() {
             let (accepted, ack) = oneshot::channel();
             actions.send(Action::Prompt { turn: 9, text: "Busy".into(), accepted }).await.unwrap();
             assert!(!ack.await.unwrap());
+            let mut request = request.clone();
+            request["params"]["options"].as_array_mut().unwrap().push(json!({"optionId":"no","name":"Deny","kind":"reject_once"}));
+            writer.write_all(format!("{request}\n{}\n", update("test")).as_bytes()).await.unwrap();
+            let Some(Event::Turn { event: Delta::Permission { key, .. }, .. }) = events.recv().await else { panic!("Missing permission"); };
+            assert_eq!(events.recv().await.unwrap(), Event::Turn { turn, event: Delta::Text { text:"hello".into(), message_id:None } });
+            let choose = async |option: &str| {
+                let (accepted, result) = oneshot::channel();
+                actions.send(Action::Choose { key, option: option.into(), accepted }).await.unwrap();
+                result.await.unwrap()
+            };
+            assert!(!choose("invalid").await);
+            if turn != 0 {
+                let choice = if turn == 1 { "no" } else { "ok" };
+                assert!(choose(choice).await);
+                assert!(!choose(choice).await);
+                let reply = next().await;
+                assert_eq!(reply["id"], "permission");
+                assert_eq!(reply["result"]["outcome"], json!({"outcome":"selected","optionId":choice}));
+                assert!(matches!(events.recv().await, Some(Event::Turn { event: Delta::Resolved { .. }, .. })));
+            }
             if turn == 0 || turn == 1 {
                 actions.send(Action::Cancel { turn }).await.unwrap();
                 let cancel = next().await;
                 assert_eq!(cancel["method"], "session/cancel");
                 assert_eq!(cancel["params"]["sessionId"], "test");
+                if turn == 0 {
+                    assert_eq!(next().await["result"]["outcome"]["outcome"], "cancelled");
+                    assert!(!choose("ok").await);
+                    assert!(matches!(events.recv().await, Some(Event::Turn { event: Delta::Resolved { .. }, .. })));
+                }
                 assert!(events.try_recv().is_err());
             }
             let reason = if turn == 0 { "cancelled" } else { "end_turn" };

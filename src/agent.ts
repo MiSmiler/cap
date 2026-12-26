@@ -1,10 +1,11 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { applyEvent, type SessionEvent, type Turn } from './session';
 import type { Preferences } from './Settings';
 
 type AgentEvent =
   | { kind: 'creating' | 'ready' | 'permissionCancelled' }
+  | { kind: 'title'; title: string }
   | { kind: 'text'; text: string }
   | { kind: 'turn'; turn: number; event: SessionEvent }
   | { kind: 'failed'; message: string };
@@ -15,10 +16,12 @@ export type AgentView = {
   text: string;
   error?: string;
   permissionCancelled?: boolean;
+  title?: string;
 };
 
 function update(view: AgentView, event: AgentEvent, now: number): AgentView {
   switch (event.kind) {
+    case 'title': return { ...view, title: event.title.trim() };
     case 'creating': return { ...view, status: 'Creating session…' };
     case 'ready': return { ...view, status: 'Ready' };
     case 'text': return { ...view, text: view.text + event.text };
@@ -46,6 +49,12 @@ export function useAgent() {
   const [view, setView] = useState<AgentView | null>(null);
   const active = useRef<number | null>(null);
 
+  useLayoutEffect(() => () => {
+    const events = current.current;
+    current.current = null;
+    if (events) void invoke('end_agent', { id: events.id }).catch(() => console.error('Could not close agent.'));
+  }, []);
+
   async function start(directory: string, settings: Preferences) {
     const events = new Channel<AgentEvent>();
     current.current = events;
@@ -61,6 +70,10 @@ export function useAgent() {
     };
     try {
       await invoke('start_agent', { directory, settings, events });
+      if (current.current !== events) {
+        await invoke('end_agent', { id: events.id });
+        throw new Error('Session closed during startup.');
+      }
     } catch (error) {
       current.current = null;
       setView(null);
@@ -100,21 +113,11 @@ export function useAgent() {
     });
   }
 
-  async function end() {
+  async function choose(key: number, option: string) {
     const events = current.current;
-    if (!events) return false;
-    current.current = null;
-    setView(prev => prev && { ...prev, status: 'Closing…' });
-    try {
-      await invoke('end_agent', { id: events.id });
-      setView(null);
-      return true;
-    } catch {
-      current.current = events;
-      setView(prev => prev && { ...prev, status: 'Disconnected', error: 'Could not close the agent. Try End Session again.' });
-      return false;
-    }
+    if (!events || view?.status !== 'Working…') throw new Error('Session unavailable.');
+    await invoke('choose_permission', { id: events.id, key, option });
   }
 
-  return { view, start, end, prompt, stop };
+  return { view, start, choose, prompt, stop };
 }

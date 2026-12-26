@@ -60,6 +60,26 @@ test('stopping freezes partial output and does not affect a later turn', () => {
   expect(replay({ kind: 'text', text: 'New' }).blocks).toHaveLength(1);
 });
 
+const permission: SessionEvent = {
+  kind: 'permission', key: 1, id: 'a', changes: { input: 'marker.txt' },
+  options: [{ name: 'No', optionId: 'reject', kind: 'reject_once' }],
+};
+
+test('a permission can precede the tool and choosing it does not finish the tool or turn', () => {
+  const turn = replay(permission, { kind: 'update', id: 'a', changes: { title: 'Read' } },
+    { kind: 'resolved', key: 1, option: 'reject' });
+  expect(turn.status).toBe('running');
+  expect(turn.blocks).toMatchObject([{ kind: 'tool', title: 'Read', input: 'marker.txt', status: 'running',
+    decision: 'Selected: No', permission: undefined }]);
+});
+
+test('a stale resolution cannot remove a replacement and interruption disables all choices', () => {
+  const turn = replay(permission, { ...permission, key: 2 }, { kind: 'resolved', key: 1, option: null });
+  expect(turn.blocks[0]).toMatchObject({ permission: { key: 2 } });
+  expect(applyEvent(turn, { kind: 'finish', result: 'interrupted' }, 2000).blocks[0])
+    .toMatchObject({ permission: undefined, status: 'unknown' });
+});
+
 test('an interruption is not proof that a tool failed', () => {
   const interrupted = replay(
     { kind: 'tool', id: 'a', title: 'Read', status: 'running' },

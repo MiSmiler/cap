@@ -1,3 +1,4 @@
+mod approval;
 mod turn;
 
 use crate::settings::{self, Settings};
@@ -7,8 +8,8 @@ use agent_client_protocol::{
     v1::{
         ConnectionTo,
         schema::{
-            InitializeRequest, NewSessionRequest, RequestPermissionOutcome,
-            RequestPermissionRequest, RequestPermissionResponse, SessionId, SessionNotification,
+            InitializeRequest, NewSessionRequest, RequestPermissionRequest, SessionId,
+            SessionNotification, SessionUpdate,
         },
     },
 };
@@ -39,6 +40,7 @@ pub enum Event {
     Text { text: String },
     Turn { turn: u32, event: Delta },
     PermissionCancelled,
+    Title { title: String },
     Failed { message: &'static str },
 }
 
@@ -50,6 +52,9 @@ struct Inbox {
     session: Option<SessionId>,
     active: Option<u32>,
     has_prompted: bool,
+    stopping: bool,
+    finished: std::collections::HashSet<String>,
+    approvals: HashMap<u64, approval::Pending>,
     pending: Vec<SessionNotification>,
 }
 
@@ -62,10 +67,24 @@ impl Inbox {
         if id != &notification.session_id {
             return;
         }
+        if let SessionUpdate::SessionInfoUpdate(info) = notification.update {
+            if let Some(title) = info.title.as_opt_ref() {
+                publish(Event::Title {
+                    title: title.cloned().unwrap_or_default(),
+                });
+            }
+            return;
+        }
         let Some(event) = turn::convert(notification.update) else {
             return;
         };
         if let Some(turn) = self.active {
+            if let Delta::Update { id, changes } = &event
+                && matches!(changes.status, Some("done" | "failed"))
+            {
+                self.finished.insert(id.clone());
+                self.expire(Some(id), publish);
+            }
             publish(Event::Turn { turn, event });
         } else if !self.has_prompted
             && let Delta::Text { text, .. } = event
@@ -108,19 +127,12 @@ async fn protocol(
         )
         .on_receive_request(
             async move |request: RequestPermissionRequest, responder, _cx| {
-                {
-                    let inbox = requests.lock().unwrap();
-                    if inbox.session.as_ref().is_none_or(|id| id == &request.session_id) {
-                        if let Some(turn) = inbox.active {
-                            permissions(Event::Turn { turn, event: Delta::Notice { message: "Permission request cancelled. Approvals are not enabled yet." } });
-                        } else {
-                            permissions(Event::PermissionCancelled);
-                        }
-                    }
-                }
-                responder.respond(RequestPermissionResponse::new(
-                    RequestPermissionOutcome::Cancelled,
-                ))
+                requests.lock().unwrap().request(
+                    Arc::downgrade(&requests),
+                    request,
+                    responder,
+                    &permissions,
+                )
             },
             agent_client_protocol::on_receive_request!(),
         )
@@ -155,7 +167,10 @@ async fn protocol(
             };
             let session = result?;
             *stage = "The agent connection closed.";
-            inbox.lock().unwrap().ready(session.session_id.clone(), &send);
+            inbox
+                .lock()
+                .unwrap()
+                .ready(session.session_id.clone(), &send);
             turn::run(connection, session.session_id, &inbox, &send, actions).await
         })
         .await;
@@ -214,8 +229,15 @@ struct Job {
 
 impl Job {
     async fn stop(self) {
-        let _ = self.close.send(());
-        let _ = self.task.await;
+        let _ = self.actions.try_send(Action::Close);
+        let mut task = self.task;
+        if timeout(Duration::from_millis(150), &mut task)
+            .await
+            .is_err()
+        {
+            let _ = self.close.send(());
+            let _ = task.await;
+        }
     }
 }
 
@@ -224,12 +246,16 @@ pub struct Sessions(tokio::sync::Mutex<HashMap<u32, Job>>);
 
 impl Sessions {
     pub fn shutdown(&self) {
-        tauri::async_runtime::block_on(async {
-            let mut jobs = self.0.lock().await;
-            for (_, job) in jobs.drain() {
-                job.stop().await;
-            }
-        });
+        tauri::async_runtime::block_on(self.stop_all());
+    }
+
+    pub async fn stop_all(&self) {
+        let mut jobs = self.0.lock().await;
+        let mut stops = tokio::task::JoinSet::new();
+        for (_, job) in jobs.drain() {
+            stops.spawn(job.stop());
+        }
+        while stops.join_next().await.is_some() {}
     }
 }
 
@@ -335,6 +361,31 @@ pub async fn cancel_prompt(
     sessions: tauri::State<'_, Sessions>,
 ) -> Result<(), &'static str> {
     sessions.dispatch(id, Action::Cancel { turn }).await
+}
+
+#[tauri::command]
+pub async fn choose_permission(
+    id: u32,
+    key: u64,
+    option: String,
+    sessions: tauri::State<'_, Sessions>,
+) -> Result<(), &'static str> {
+    let (accepted, result) = oneshot::channel();
+    sessions
+        .dispatch(
+            id,
+            Action::Choose {
+                key,
+                option,
+                accepted,
+            },
+        )
+        .await?;
+    if result.await == Ok(true) {
+        Ok(())
+    } else {
+        Err("Permission is no longer available.")
+    }
 }
 
 #[tauri::command]

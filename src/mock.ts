@@ -1,6 +1,6 @@
 import type { SessionEvent } from './session';
 
-export const samples = ['Project review', 'Paths & links', 'Long read', 'Interrupted'] as const;
+export const samples = ['Project review', 'Paths & links', 'Long read', 'Interrupted', 'Permission', 'Expiry', 'Disconnect'] as const;
 export type Sample = typeof samples[number];
 
 const review = `## 启动流程
@@ -133,9 +133,34 @@ function* timeline(sample: Sample): Generator<SessionEvent> {
   yield { kind: 'finish', result: 'done' };
 }
 
+let nextKey = 0;
+
 export function play(sample: Sample, emit: (event: SessionEvent) => void) {
   const events = timeline(sample);
   let timer: number;
+  let pending: number | undefined;
+  function choose(key: number, option: string) {
+    if (pending !== key) return;
+    pending = undefined;
+    window.clearTimeout(timer);
+    emit({ kind: 'resolved', key, option });
+    timer = window.setTimeout(() => {
+      emit({ kind: 'update', id: 'check', changes: { status: option === 'allow' ? 'done' : 'failed' } });
+      emit({ kind: 'finish', result: 'done' });
+    }, 600);
+  }
+  function request() {
+    const key = pending = ++nextKey;
+    emit({ kind: 'permission', key, id: 'check', changes: { title: 'Run command', input: 'echo CAP_DEMO' }, options: [
+      { optionId: 'deny', kind: 'reject_once', name: 'Reject' }, { optionId: 'allow', kind: 'allow_once', name: 'Allow once' },
+    ] });
+    if (sample === 'Permission') return;
+    timer = window.setTimeout(() => {
+      pending = undefined;
+      if (sample === 'Expiry') emit({ kind: 'resolved', key, option: null });
+      emit({ kind: 'finish', result: sample === 'Expiry' ? 'done' : 'interrupted' });
+    }, 3500);
+  }
   function next() {
     const event = events.next().value;
     if (!event) return;
@@ -144,6 +169,6 @@ export function play(sample: Sample, emit: (event: SessionEvent) => void) {
       timer = window.setTimeout(next, event.kind === 'text' || event.kind === 'thought' ? 58 : 450);
     }
   }
-  timer = window.setTimeout(next, 180);
-  return () => window.clearTimeout(timer);
+  timer = window.setTimeout(['Permission', 'Expiry', 'Disconnect'].includes(sample) ? request : next, 180);
+  return { choose, stop: () => window.clearTimeout(timer) };
 }

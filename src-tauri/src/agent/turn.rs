@@ -1,13 +1,19 @@
 use super::{Agent, ConnectionTo, Event, Inbox, Publish, SessionId};
 use agent_client_protocol::v1::schema::{
-    CancelNotification, ContentBlock, ContentChunk, PromptRequest, SessionUpdate, StopReason,
-    TextContent, ToolCallContent, ToolCallStatus,
+    CancelNotification, ContentBlock, ContentChunk, PermissionOption, PromptRequest, SessionUpdate,
+    StopReason, TextContent, ToolCallContent, ToolCallStatus, ToolCallUpdateFields,
 };
 use serde::Serialize;
 use std::sync::Mutex;
 use tokio::sync::{mpsc, oneshot};
 
 pub(super) enum Action {
+    Close,
+    Choose {
+        key: u64,
+        option: String,
+        accepted: oneshot::Sender<bool>,
+    },
     Prompt {
         turn: u32,
         text: String,
@@ -24,7 +30,7 @@ pub struct Changes {
     #[serde(skip_serializing_if = "Option::is_none")]
     title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    status: Option<&'static str>,
+    pub(super) status: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     detail: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -51,6 +57,16 @@ pub enum Delta {
     Update {
         id: String,
         changes: Changes,
+    },
+    Permission {
+        key: u64,
+        id: String,
+        changes: Changes,
+        options: Vec<PermissionOption>,
+    },
+    Resolved {
+        key: u64,
+        option: Option<String>,
     },
     Notice {
         message: &'static str,
@@ -107,6 +123,16 @@ fn chunk(value: ContentChunk, thought: bool) -> Option<Delta> {
     })
 }
 
+pub(super) fn fields(fields: ToolCallUpdateFields) -> Changes {
+    Changes {
+        title: fields.title,
+        status: fields.status.map(status),
+        detail: fields.content.map(details),
+        input: fields.raw_input.map(pretty),
+        output: fields.raw_output.map(pretty),
+    }
+}
+
 pub(super) fn convert(update: SessionUpdate) -> Option<Delta> {
     match update {
         SessionUpdate::AgentMessageChunk(value) => chunk(value, false),
@@ -121,19 +147,10 @@ pub(super) fn convert(update: SessionUpdate) -> Option<Delta> {
                 output: tool.raw_output.map(pretty),
             },
         }),
-        SessionUpdate::ToolCallUpdate(tool) => {
-            let fields = tool.fields;
-            Some(Delta::Update {
-                id: tool.tool_call_id.0.to_string(),
-                changes: Changes {
-                    title: fields.title,
-                    status: fields.status.map(status),
-                    detail: fields.content.map(details),
-                    input: fields.raw_input.map(pretty),
-                    output: fields.raw_output.map(pretty),
-                },
-            })
-        }
+        SessionUpdate::ToolCallUpdate(tool) => Some(Delta::Update {
+            id: tool.tool_call_id.0.to_string(),
+            changes: fields(tool.fields),
+        }),
         _ => None,
     }
 }
@@ -169,6 +186,9 @@ pub(super) async fn run(
             _ = connection.incoming_closed() => return Ok(()),
             action = actions.recv() => match action { Some(action) => action, None => return Ok(()) },
         };
+        if matches!(action, Action::Close) {
+            return Ok(());
+        }
         let Action::Prompt {
             turn,
             text,
@@ -180,6 +200,8 @@ pub(super) async fn run(
         {
             let mut inbox = inbox.lock().unwrap();
             inbox.active = Some(turn);
+            inbox.stopping = false;
+            inbox.finished.clear();
             inbox.has_prompted = true;
         }
         let _ = accepted.send(true);
@@ -191,15 +213,37 @@ pub(super) async fn run(
             .block_task();
         tokio::pin!(response);
         let mut stopping = false;
+        let warning = tokio::time::sleep(std::time::Duration::ZERO);
+        tokio::pin!(warning);
+        let mut warned = false;
         let outcome = loop {
             tokio::select! {
                 biased;
                 _ = connection.incoming_closed() => return Ok(()),
                 response = &mut response => break response,
+                _ = &mut warning, if stopping && !warned => {
+                    warned = true;
+                    publish(Event::Turn { turn, event: Delta::Notice { message: "Still waiting for the agent to stop. You can close this tab to disconnect." } });
+                }
                 action = actions.recv() => match action {
+                    Some(Action::Choose { key, option, accepted }) => {
+                        let _ = accepted.send(inbox.lock().unwrap().choose(key, option, publish));
+                    }
+                    Some(Action::Close) => {
+                        if !stopping { let _ = connection.send_notification(CancelNotification::new(session.clone())); }
+                        inbox.lock().unwrap().expire(None, publish);
+                        return Ok(());
+                    }
                     Some(Action::Cancel { turn: target }) if target == turn && !stopping => {
-                        connection.send_notification(CancelNotification::new(session.clone()))?;
+                        if connection.send_notification(CancelNotification::new(session.clone())).is_err() {
+                            publish(Event::Turn { turn, event: Delta::Notice { message: "Could not send the stop request. Disconnecting." } });
+                            return Ok(());
+                        }
+                        let mut state = inbox.lock().unwrap();
+                        state.stopping = true;
+                        state.expire(None, publish);
                         stopping = true;
+                        warning.as_mut().reset(tokio::time::Instant::now() + std::time::Duration::from_secs(10));
                     }
                     Some(Action::Prompt { accepted, .. }) => { let _ = accepted.send(false); }
                     Some(_) => (),
@@ -210,7 +254,9 @@ pub(super) async fn run(
         if connection.is_incoming_closed() {
             return Ok(());
         }
-        inbox.lock().unwrap().active = None;
+        let mut state = inbox.lock().unwrap();
+        state.expire(None, publish);
+        state.active = None;
         publish(Event::Turn {
             turn,
             event: finish(outcome.ok().map(|value| value.stop_reason), stopping),

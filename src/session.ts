@@ -1,4 +1,7 @@
+export type Permission = { key: number; options: { optionId: string; name: string; kind: string }[] };
 export type Tool = {
+  permission?: Permission;
+  decision?: string;
   kind: 'tool';
   id: string;
   title: string;
@@ -11,6 +14,8 @@ export type Tool = {
 type Text = ({ kind: 'text' } | { kind: 'thought' }) & { text: string; messageId?: string };
 export type Block = (Tool & { startedAt: number; endedAt?: number }) | Text;
 export type SessionEvent = Tool | Text | { kind: 'update'; id: string; changes: Partial<Omit<Tool, 'id' | 'kind'>> }
+  | ({ kind: 'permission'; id: string; changes: Partial<Pick<Tool, 'title' | 'input' | 'detail' | 'status'>> } & Permission)
+  | { kind: 'resolved'; key: number; option: string | null }
   | { kind: 'notice'; message: string }
   | { kind: 'finish'; result: 'done' | 'stopped' | 'interrupted' | 'failed'; message?: string | null };
 export type Turn = {
@@ -26,13 +31,28 @@ export function applyEvent(turn: Turn, event: SessionEvent, now: number): Turn {
   if (turn.status !== 'running') return turn;
   if (event.kind === 'notice') return { ...turn, notice: event.message };
   const blocks = turn.blocks.slice();
+  if (event.kind === 'resolved') {
+    return { ...turn, blocks: blocks.map(block => {
+      if (block.kind !== 'tool' || block.permission?.key !== event.key) return block;
+      const selected = block.permission.options.find(item => item.optionId === event.option);
+      return { ...block, permission: undefined, decision: selected ? `Selected: ${selected.name}` : 'Permission cancelled' };
+    }) };
+  }
   if (event.kind === 'finish') {
     return {
       ...turn, status: event.result, finishedAt: now,
       notice: [turn.notice, event.message].filter(Boolean).join(' ') || undefined,
-      blocks: blocks.map(block => block.kind === 'tool' && block.status === 'running'
-        ? { ...block, endedAt: now, status: event.result === 'stopped' ? 'stopped' : 'unknown' } : block),
+      blocks: blocks.map(block => {
+        if (block.kind !== 'tool') return block;
+        if (block.status !== 'running') return { ...block, permission: undefined };
+        return { ...block, permission: undefined, endedAt: now, status: event.result === 'stopped' ? 'stopped' : 'unknown' };
+      }),
     };
+  }
+  if (event.kind === 'permission') {
+    return applyEvent(turn, { kind: 'update', id: event.id, changes: {
+      ...event.changes, permission: { key: event.key, options: event.options }, decision: undefined,
+    } }, now);
   }
   if (event.kind === 'update' || event.kind === 'tool') {
     const index = blocks.findIndex(block => block.kind === 'tool' && block.id === event.id);
@@ -40,6 +60,7 @@ export function applyEvent(turn: Turn, event: SessionEvent, now: number): Turn {
     const changes = event.kind === 'update' ? event.changes : event;
     if (tool?.kind === 'tool') {
       const updated = { ...tool, ...changes };
+      if (updated.status === 'done' || updated.status === 'failed') updated.permission = undefined;
       updated.endedAt = updated.status === 'running' ? undefined : tool.endedAt ?? now;
       blocks[index] = updated;
     } else {

@@ -1,7 +1,7 @@
 .chat {
   --gutter: clamp(14px, 4vw, 40px);
   --content-radius: 7px;
-  height: 100dvh;
+  height: 100%;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
@@ -180,8 +180,9 @@
 .submit { display: grid; place-items: center; padding: 0; width: 30px; height: 30px; border-radius: 7px; }
 .submit:enabled { color: var(--canvas); background: light-dark(#373a3d, #d6d9de); border-color: transparent; }
 .submit:hover:enabled { background: light-dark(#161819, #fff); }
-.chat dialog { border: 1px solid var(--line); border-radius: 9px; padding: 20px; color: inherit; background: var(--canvas); }
-.chat dialog::backdrop { background: #0002; }
-.chat dialog p { margin: 8px 0 20px; }
-.chat dialog div { display: flex; justify-content: flex-end; gap: 6px; }
+.approval { border: 1px solid var(--line); background: var(--surface); border-radius: 6px; padding: 10px; margin-block: 6px; }
+.approval pre { white-space: pre-wrap; max-height: 25vh; overflow: auto; }
+.approval div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.approval button { background: var(--canvas); white-space: normal; height: auto; padding: 5px 9px; }
+.approval small { display: block; color: var(--muted); }
 @media (max-width: 410px) { .chat header strong + span { display: none; } }

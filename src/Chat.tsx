@@ -1,11 +1,13 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, LoaderCircle, Square, X } from 'lucide-react';
 import { CopyButton, Markdown } from './Markdown';
 import { play, samples, type Sample } from './mock';
 import { applyEvent, type SessionEvent, type Turn } from './session';
-import { SettingsButton } from './Settings';
+import type { Permission } from './session';
+import type { Summary } from './Tabs';
 import type { AgentView, useAgent } from './agent';
 import './chat.css';
+import { useDraft } from './useDraft';
 
 const toolIcons = { running: LoaderCircle, done: Check, failed: X, stopped: CircleAlert, unknown: CircleAlert };
 
@@ -29,6 +31,28 @@ function Timestamp({ at }: { at: number }) {
   return <time dateTime={date.toISOString()} title={date.toLocaleString()}>{messageTime.format(date)}</time>;
 }
 
+const Choose = createContext<((key: number, option: string) => Promise<void>) | null>(null);
+
+function Approval({ request, input }: { request: Permission; input?: string }) {
+  const choose = useContext(Choose);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState(false);
+  async function select(option: string) {
+    if (!choose || sending) return;
+    setSending(true);
+    setError(false);
+    try { await choose(request.key, option); }
+    catch { setError(true); setSending(false); }
+  }
+  return <div className="approval">
+    <strong>Permission required</strong>
+    {input && <pre>{input}</pre>}
+    <div>{request.options.map(item => <button key={item.optionId} disabled={!choose || sending}
+      onClick={() => select(item.optionId)}>{item.name} <small>{item.kind.replaceAll('_', ' ')}</small></button>)}</div>
+    {error && <p role="alert">Could not submit this choice. Check the session status.</p>}
+  </div>;
+}
+
 const Exchange = memo(function Exchange({ turn, stopping }: { turn: Turn; stopping: boolean }) {
   const running = turn.status === 'running';
   const reply = running ? '' : turn.blocks.flatMap(block => block.kind === 'text' ? [block.text] : []).join('\n\n');
@@ -47,7 +71,7 @@ const Exchange = memo(function Exchange({ turn, stopping }: { turn: Turn; stoppi
       const thought = block.kind === 'thought';
       const status = thought ? null : block.status;
       const Icon = status ? toolIcons[status] : ChevronRight;
-      return <details key={index} className="activity" data-tool-status={status}>
+      return <Fragment key={index}><details className="activity" data-tool-status={status}>
         <summary>
           <Icon size={15} className={thought ? 'disclosure' : status ?? ''} aria-hidden="true" />
           {thought ? 'Thinking' : <>
@@ -58,7 +82,10 @@ const Exchange = memo(function Exchange({ turn, stopping }: { turn: Turn; stoppi
           </>}
         </summary>
         <pre>{thought ? block.text : [block.input, block.detail || block.output].filter(Boolean).join('\n\n') || 'No details available.'}</pre>
-      </details>;
+      </details>
+        {!thought && block.permission && <Approval key={block.permission.key} request={block.permission} input={[block.input, block.detail].filter(Boolean).join('\n\n')} />}
+        {!thought && block.decision && <small>{block.decision}</small>}
+      </Fragment>;
     })}
     {turn.notice && <p className="stop-note" role="status">{turn.notice}</p>}
     {turn.status === 'stopped' && <p className="stop-note" role="status">Stopped by you</p>}
@@ -100,7 +127,7 @@ function History({ turns, live }: { turns: Turn[]; live: AgentView | null }) {
       <div className="column transcript" ref={content}>
         {live && <>
           {live.text && <Markdown source={live.text} streaming={false} />}
-          {live.permissionCancelled && <p className="stop-note">Permission request cancelled. Approvals are not yet supported.</p>}
+          {live.permissionCancelled && <p className="stop-note">Permission request cancelled outside an active turn.</p>}
           {!turns.length && !live.text && !live.error && <div className="empty" role="status">
             <h2>{live.status === 'Ready' ? 'Session connected' : live.status}</h2>
             <p>{live.status === 'Ready' ? 'Send a message to start the conversation.' : 'You can write a draft while you wait.'}</p>
@@ -122,38 +149,44 @@ function isImeKey(event: KeyboardEvent) {
   return event.isComposing || event.keyCode === 229;
 }
 
-export function Chat({ directory, agent, connection, onEnd, onSettings }: {
+export function Chat({ directory, agent, connection, report }: {
   directory: string;
   connection: ReturnType<typeof useAgent>;
   agent: string;
-  onEnd: () => void;
-  onSettings: () => void;
+  report: (summary: Summary) => void;
 }) {
   const [mockTurns, setTurns] = useState<Turn[]>([]);
   const live = connection.view;
   const turns = live?.turns ?? mockTurns;
-  const [sample, setSample] = useState<Sample>(samples[0]);
-  const [draft, setDraft] = useState('');
-  const field = useRef<HTMLTextAreaElement>(null);
-  const confirm = useRef<HTMLDialogElement>(null);
-  const playback = useRef<(() => void) | null>(null);
+  const [sample, setSample] = useState<Sample>('Project review');
+  const { draft, field, clear } = useDraft();
+  const playback = useRef<ReturnType<typeof play> | null>(null);
   const busy = turns.at(-1)?.status === 'running';
   const folder = directory.split(/[\\/]/).filter(Boolean).at(-1) ?? directory;
 
-  useEffect(() => () => playback.current?.(), []);
+  const pending = turns.at(-1)?.blocks.some(block => block.kind === 'tool' && block.permission);
+  const title = live?.title || turns[0]?.prompt.trim().split(/\r?\n/)[0] || folder;
+  const failed = live?.status === 'Disconnected' || ['interrupted', 'failed'].includes(turns.at(-1)?.status ?? '');
+  const status = pending ? 'Permission required' : failed ? 'Error' : busy ? 'Working'
+    : live && live.status !== 'Ready' ? 'Connecting' : 'Idle';
+  const conversation = !!turns.length || !!live?.text;
+  const hasDraft = !!draft;
+  useLayoutEffect(() => report({ title, status, conversation, draft: hasDraft }), [title, status, conversation, hasDraft, report]);
+  useEffect(() => () => playback.current?.stop(), []);
 
   function send() {
     if (playback.current || !draft.trim()) return;
     if (live) {
       if (connection.prompt(draft)) {
-        setDraft('');
+        clear();
         field.current?.focus();
       }
       return;
     }
+    if (!import.meta.env.DEV) return;
     const index = turns.length;
     setTurns([...turns, { prompt: draft, blocks: [], status: 'running', sentAt: performance.now() }]);
-    setDraft('');
+    clear();
     field.current?.focus();
     playback.current = play(sample, event => {
       if (event.kind === 'finish') playback.current = null;
@@ -177,33 +210,30 @@ export function Chat({ directory, agent, connection, onEnd, onSettings }: {
       return;
     }
     if (!playback.current) return;
-    playback.current();
+    playback.current.stop();
     playback.current = null;
     receive(turns.length - 1, { kind: 'finish', result: 'stopped' });
     field.current?.focus();
   }
 
-  return <div className="chat" onKeyDown={event => {
-    if (event.key === 'Escape' && !event.repeat && !isImeKey(event.nativeEvent) && !confirm.current?.open) stop();
-  }}>
+  return <div className="chat">
     <header>
       <strong title={directory}>{folder}</strong>
       <span>{live ? agent : 'Simulated'}</span>
       <span className="session-status">{live?.status ?? 'Mock'}</span>
-      <SettingsButton onOpen={onSettings} />
-      <button disabled={live?.status === 'Closing…'} onClick={() => turns.length || draft ? confirm.current?.showModal() : onEnd()}>End Session</button>
     </header>
-    <History turns={turns} live={live} />
+    <Choose.Provider value={live ? live.status === 'Working…' ? connection.choose : null : async (key, option) => playback.current?.choose(key, option)}>
+      <History turns={turns} live={live} />
+    </Choose.Provider>
     <div className="column composer">
       <textarea ref={field} rows={2} autoFocus placeholder="Message…" aria-label="Message"
-        value={draft} onChange={event => setDraft(event.target.value)}
         onKeyDown={event => {
           if (event.key !== 'Enter' || event.shiftKey || isImeKey(event.nativeEvent)) return;
           event.preventDefault();
           if (!event.repeat && !busy) send();
         }} />
       <div className="composer-bar">
-        {live ? <span /> : <label>Sample
+        {live || !import.meta.env.DEV ? <span /> : <label>Sample
           <select value={sample} disabled={busy} onChange={event => setSample(event.target.value as Sample)}>
             {samples.map(name => <option key={name}>{name}</option>)}
           </select>
@@ -214,13 +244,5 @@ export function Chat({ directory, agent, connection, onEnd, onSettings }: {
         </button>
       </div>
     </div>
-    <dialog ref={confirm} aria-labelledby="end-title">
-      <h2 id="end-title">End this session?</h2>
-      <p>{busy && (live ? 'The agent will be stopped. ' : 'Playback will stop. ')}Messages and drafts will be lost.</p>
-      <div>
-        <button onClick={() => confirm.current?.close()}>Cancel</button>
-        <button onClick={() => { confirm.current?.close(); onEnd(); }}>{busy ? 'Stop and End' : 'End Session'}</button>
-      </div>
-    </dialog>
   </div>;
 }
