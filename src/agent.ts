@@ -55,7 +55,8 @@ export function useAgent() {
     if (events) void invoke('end_agent', { id: events.id }).catch(() => console.error('Could not close agent.'));
   }, []);
 
-  async function start(directory: string, settings: Preferences) {
+  async function start(directory: string, settings: Preferences | null, mock: boolean, onReady: () => void) {
+    const previous = current.current;
     const events = new Channel<AgentEvent>();
     current.current = events;
     active.current = null;
@@ -65,19 +66,30 @@ export function useAgent() {
       if (event.kind === 'failed' || (event.kind === 'turn' && event.turn === active.current && event.event.kind === 'finish')) {
         active.current = null;
       }
+      if (event.kind === 'ready') onReady();
       const now = performance.now();
       setView(prev => prev && update(prev, event, now));
     };
     try {
-      await invoke('start_agent', { directory, settings, events });
-      if (current.current !== events) {
-        await invoke('end_agent', { id: events.id });
-        throw new Error('Session closed during startup.');
+      if (previous) await invoke('end_agent', { id: previous.id });
+      await invoke('validate_directory', { directory });
+      if (current.current !== events) return;
+      if (!settings) throw new Error('Could not load proxy preferences. Fix Settings or restart Cap before starting a session.');
+      if (mock) {
+        if (settings.use_proxy && settings.check_proxy) await invoke('check_proxy', { settings });
+        if (current.current !== events) return;
+        current.current = null;
+        setView(null);
+        onReady();
+        return;
       }
+      await invoke('start_agent', { directory, settings, events });
+      if (current.current !== events) await invoke('end_agent', { id: events.id });
     } catch (error) {
+      if (current.current !== events) return;
       current.current = null;
-      setView(null);
-      throw error;
+      const message = typeof error === 'string' ? error : error instanceof Error ? error.message : 'Could not start the session.';
+      setView({ status: 'Disconnected', error: message, text: '', turns: [] });
     }
   }
 

@@ -131,15 +131,7 @@ function History({ turns, live, pending }: { turns: Turn[]; live: AgentView | nu
         {live && <>
           {live.text && <Markdown source={live.text} streaming={false} />}
           {live.permissionCancelled && <p className="stop-note">Permission request cancelled outside an active turn.</p>}
-          {!turns.length && !live.text && !live.error && <div className="empty" role="status">
-            <h2>{live.status === 'Ready' ? 'Session connected' : live.status}</h2>
-            <p>{live.status === 'Ready' ? 'Send a message to start the conversation.' : 'You can write a draft while you wait.'}</p>
-          </div>}
         </>}
-        {!live && turns.length === 0 && <div className="empty">
-          <h2>Simulated session</h2>
-          <p>Send any message to play the selected sample. No files are read or commands run.</p>
-        </div>}
         {turns.map((turn, index) => <Exchange key={index} turn={turn} stopping={live?.status === 'Stopping…' && index === turns.length - 1} />)}
         {live?.error && turns.at(-1)?.status !== 'interrupted' && <p className="stop-note" role="alert">{live.error}</p>}
       </div>
@@ -156,7 +148,8 @@ function isImeKey(event: KeyboardEvent) {
   return event.isComposing || event.keyCode === 229;
 }
 
-export function Chat({ directory, agent, connection, report, openSettings }: {
+export function Chat({ directory, agent, connection, report, openSettings, retry }: {
+  retry: () => void;
   openSettings: () => void;
   directory: string;
   connection: ReturnType<typeof useAgent>;
@@ -229,9 +222,13 @@ export function Chat({ directory, agent, connection, report, openSettings }: {
     chat.current?.querySelector('.approval')?.scrollIntoView({ block: 'center' });
   }
 
-  return <div className="chat" ref={chat}>
+  return <div className="chat" data-empty={!conversation} ref={chat}>
     <Choose.Provider value={live ? live.status === 'Working…' ? connection.choose : null : async (key, option) => playback.current?.choose(key, option)}>
-      <History turns={turns} live={live} pending={pending} />
+      {conversation ? <History turns={turns} live={live} pending={pending} />
+        : live?.error && <div className="column startup-failure">
+          <p className="start-error" role="alert">{live.error}</p>
+          <button onClick={() => { retry(); field.current?.focus(); }}>Retry</button>
+        </div>}
     </Choose.Provider>
     <div className="column composer" onClick={event => {
       if (event.target === event.currentTarget) field.current?.focus();
@@ -248,7 +245,7 @@ export function Chat({ directory, agent, connection, report, openSettings }: {
       </button>
     </div>
     <StatusBar settings={openSettings} session={{
-      directory, folder, agent: live ? agent : 'Mock',
+      directory, folder, agent,
       state: live?.status ?? (busy ? 'Working…' : failed ? 'Disconnected' : 'Ready'),
       approval: pending ? goToApproval : undefined,
       mock: live ? undefined : { sample, select: setSample },

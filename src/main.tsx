@@ -15,17 +15,12 @@ function Session({ setup, configure, settings, configured, remember, report, ope
 }) {
   const live = useAgent();
   const [started, setStarted] = useState(false);
-  async function start() {
-    if (!configured) throw 'Could not load proxy preferences. Fix Settings or restart Cap before starting a session.';
-    if (setup.mock) {
-      if (settings.use_proxy && settings.check_proxy) await invoke('check_proxy', { settings });
-    } else {
-      await live.start(setup.directory, settings);
-    }
+  function start() {
     setStarted(true);
-    remember(setup.directory);
+    void live.start(setup.directory, configured ? settings : null, setup.mock, () => remember(setup.directory));
   }
-  return started ? <Chat directory={setup.directory} agent="Antigravity" connection={live} report={report} openSettings={openSettings} />
+  return started ? <Chat directory={setup.directory} agent={setup.mock ? 'Mock' : 'Antigravity'} connection={live}
+    retry={start} report={report} openSettings={openSettings} />
     : <Launcher setup={setup} configure={configure} start={start} openSettings={openSettings} />;
 }
 

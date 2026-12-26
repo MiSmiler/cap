@@ -56,49 +56,33 @@ function DirectoryPicker({ initial, select, cancel }: {
 }
 
 export function Launcher({ setup, configure, start, openSettings }: {
-  setup: Setup; configure: (setup: Setup) => void; start: () => Promise<void>; openSettings: () => void;
+  setup: Setup; configure: (setup: Setup) => void; start: () => void; openSettings: () => void;
 }) {
   const [picking, setPicking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const primary = useRef<HTMLButtonElement>(null);
   const { directory, mock } = setup;
   const folder = directory.split(/[\\/]/).filter(Boolean).at(-1) ?? directory;
   function update(next: Setup) {
     configure(next);
     setPicking(false);
-    setError('');
     requestAnimationFrame(() => primary.current?.focus());
-  }
-  async function launch() {
-    if (busy || !directory) return;
-    setBusy(true);
-    setError('');
-    try {
-      await invoke('validate_directory', { directory });
-      if (primary.current?.isConnected) await start();
-    } catch (reason) {
-      setError(typeof reason === 'string' ? reason : 'Could not start the session. Please try again.');
-      setBusy(false);
-    }
   }
   return <main>
     <div className="launcher">
-      <button ref={primary} className="primary" disabled={busy || !directory} onClick={launch}><Plus size={16} /> New Session</button>
+      <button ref={primary} className="primary" disabled={!directory} onClick={start}><Plus size={16} /> New Session</button>
       <div className="status-bar">
-        <button className="work-folder" title={directory || 'Choose folder'} disabled={busy} onClick={() => setPicking(true)}>
+        <button className="work-folder" title={directory || 'Choose folder'} onClick={() => setPicking(true)}>
           <Folder size={14} /><span>{folder || 'Choose folder'}</span><ChevronDown size={12} />
         </button>
         <div className="agent">
           <Bot size={15} />
-          <select aria-label="Agent" disabled={busy} value={mock ? 'mock' : 'agy'} onChange={event => update({ directory, mock: event.target.value === 'mock' })}>
+          <select aria-label="Agent" value={mock ? 'mock' : 'agy'} onChange={event => update({ directory, mock: event.target.value === 'mock' })}>
             <option value="agy">Antigravity</option>
             {import.meta.env.DEV && <option value="mock">Mock</option>}
           </select>
         </div>
         <SettingsButton onOpen={openSettings} />
       </div>
-      {error && <p className="start-error" role="alert">{error}</p>}
       {picking && <DirectoryPicker initial={directory} select={path => update({ directory: path, mock })} cancel={() => setPicking(false)} />}
     </div>
   </main>;
