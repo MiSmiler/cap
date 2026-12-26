@@ -1,3 +1,4 @@
+import { ModelControls, type Controls } from './ModelControls';
 import { Flyout } from './Flyout';
 import { Bot, X, CircleAlert, Folder, LoaderCircle, TriangleAlert } from 'lucide-react';
 import { SettingsButton } from './Settings';
@@ -10,11 +11,12 @@ type SessionInfo = {
   folder: string;
   agent: string;
   state: AgentView['status'];
+  models?: Controls;
   approval?: () => void;
   mock?: Simulation & { select(value: Simulation): void; run(): void; reset(): void };
 };
 
-function SessionStatus({ directory, folder, agent, state, approval, mock }: SessionInfo) {
+function SessionStatus({ directory, folder, agent, state, approval, mock, models }: SessionInfo) {
   const ready = state === 'Ready';
   const disconnected = state === 'Disconnected';
   return <>
@@ -32,6 +34,7 @@ function SessionStatus({ directory, folder, agent, state, approval, mock }: Sess
           <button disabled={!ready} onClick={() => { close(); mock.run(); }}>Run Scenario</button></footer>
       </div>}
     </Flyout> : <div className="agent-name" title={agent} aria-label={agent}><Bot size={15} /><span>{agent}</span></div>}
+    {models && <ModelControls {...models} />}
     {approval ? <button className="session-status waiting" onClick={approval} title="Go to permission request" aria-label="Go to permission request">
       <TriangleAlert size={14} /><span className="full-status">Waiting for permission</span><span className="short-status">Permission</span>
     </button> : <span role="status" title={state} aria-label={state} className={`session-status ${ready ? 'ready' : disconnected ? 'offline' : ''}`}>

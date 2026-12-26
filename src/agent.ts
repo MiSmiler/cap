@@ -1,11 +1,13 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { applyEvent, replay, type HistoryItem, type SessionEvent, type Turn } from './session';
+import type { ModelConfig } from './config';
 import type { Preferences } from './Settings';
 import { createMock, lastSimulation, rememberSimulation, scenarios, type Simulation } from './mock';
 
 export type SessionEntry = { id: string; title?: string | null; updatedAt?: string | null };
 export type AgentEvent =
+  | { kind: 'config'; config?: ModelConfig }
   | { kind: 'creating' | 'permissionCancelled' }
   | { kind: 'ready'; id: string }
   | { kind: 'sessions'; entries: SessionEntry[] }
@@ -19,6 +21,7 @@ export type AgentEvent =
 export interface AgentSession {
   start(directory: string, settings: Preferences, resume: boolean): Promise<void>;
   load?(sessionId: string): Promise<void>;
+  configure?(id: string, value: string): Promise<ModelConfig>;
   prompt(turn: number, text: string): Promise<void>;
   stop(turn: number): Promise<void>;
   choose(key: number, option: string): Promise<void>;
@@ -41,6 +44,9 @@ function acpSession(emit: (event: AgentEvent) => void): AgentSession {
 
 export type AgentView = {
   status: 'Initializing…' | 'Creating session…' | 'Ready' | 'Working…' | 'Stopping…' | 'Disconnected' | 'Closing…';
+  config?: ModelConfig;
+  configuring?: boolean;
+  configError?: string;
   turns: Turn[];
   text: string;
   error?: string;
@@ -53,6 +59,7 @@ export type AgentView = {
 
 export function update(view: AgentView, event: AgentEvent, now: number): AgentView {
   switch (event.kind) {
+    case 'config': return { ...view, config: event.config };
     case 'title': return { ...view, title: event.title.trim() };
     case 'creating': return { ...view, status: 'Creating session…' };
     case 'sessions': return { ...view, entries: event.entries };
@@ -86,6 +93,8 @@ export function useAgent() {
   const selected = useRef(simulation);
   const [mock, setMock] = useState(false);
   const active = useRef<number | null>(null);
+  const changing = useRef(false);
+  const revision = useRef(0);
 
   function disconnect() {
     const session = current.current;
@@ -99,6 +108,7 @@ export function useAgent() {
     const session = import.meta.env.DEV && simulate ? createMock(emit, () => selected.current) : acpSession(emit);
     current.current = session;
     setMock(simulate);
+    changing.current = false;
     active.current = null;
     setView({ status: 'Initializing…', text: '', turns: [] });
     let connected = false;
@@ -107,6 +117,7 @@ export function useAgent() {
       if (event.kind === 'failed' || (event.kind === 'turn' && event.turn === active.current && event.event.kind === 'finish')) {
         active.current = null;
       }
+      if (event.kind === 'config') revision.current++;
       if (event.kind === 'ready') {
         connected = true;
         onReady();
@@ -140,9 +151,27 @@ export function useAgent() {
     });
   }
 
+  async function configure(id: string, value: string) {
+    const session = current.current;
+    if (!session?.configure || active.current !== null || changing.current || view?.status !== 'Ready') return;
+    const before = revision.current;
+    changing.current = true;
+    setView(prev => prev && { ...prev, configuring: true, configError: undefined });
+    try {
+      const config = await session.configure(id, value);
+      if (current.current !== session) return;
+      const receivedUpdate = before !== revision.current;
+      setView(prev => prev && { ...prev, config: receivedUpdate ? prev.config : config, configuring: false });
+    } catch {
+      if (current.current === session) setView(prev => prev && { ...prev, configuring: false, configError: 'Could not change the session configuration.' });
+    } finally {
+      if (current.current === session) changing.current = false;
+    }
+  }
+
   function prompt(text: string) {
     const session = current.current;
-    if (!session || active.current !== null || view?.status !== 'Ready' || !text.trim()) return false;
+    if (!session || changing.current || active.current !== null || view?.status !== 'Ready' || !text.trim()) return false;
     const turn = view.turns.length;
     active.current = turn;
     const entry: Turn = { prompt: text, sentAt: performance.now(), blocks: [], status: 'running' };
@@ -187,5 +216,5 @@ export function useAgent() {
     },
     run: () => prompt(scenarios[simulation.sample][0]),
   } : undefined;
-  return { view, start, load, disconnect, choose, prompt, stop, controls };
+  return { view, start, load, disconnect, choose, prompt, stop, controls, configure };
 }

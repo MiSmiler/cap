@@ -197,6 +197,7 @@ export function Chat({ directory, agent, connection, report, openSettings, retry
           {!sessionId && <button onClick={() => { retry(); field.current?.focus(); }}>Retry</button>}
         </div>}
     </Choose.Provider>
+    {live.configError && <div className="config-error" role="alert">{live.configError}</div>}
     <div className="column composer" onClick={event => {
       if (event.target === event.currentTarget) field.current?.focus();
     }}>
@@ -207,13 +208,15 @@ export function Chat({ directory, agent, connection, report, openSettings, retry
           if (!event.repeat && !busy) send();
         }} />
       <button className="submit" title={busy ? 'Stop (Esc)' : 'Send (Enter)'} aria-label={busy ? 'Stop' : 'Send'}
-        disabled={busy ? !!live && live.status !== 'Working…' : !draft.trim() || (!!live && live.status !== 'Ready')} onClick={busy ? stop : send}>
+        disabled={busy ? live.status !== 'Working…' : !draft.trim() || live.status !== 'Ready' || live.configuring} onClick={busy ? stop : send}>
         {busy ? <Square size={13} fill="currentColor" /> : <ArrowUp size={17} />}
       </button>
     </div>
     <StatusBar settings={openSettings} session={{
       directory, folder, agent,
       state: live.status,
+      models: live.config && { config: live.config, conversation, configure: connection.configure,
+        disabled: live.status !== 'Ready' || !!live.configuring },
       approval: pending ? goToApproval : undefined,
       mock: connection.controls && { ...connection.controls, reset: retry },
     }} />

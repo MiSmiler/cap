@@ -2,6 +2,15 @@ import { expect, test, vi } from 'vitest';
 import type { AgentEvent } from './agent';
 import { createMock, samples } from './mock';
 
+test('model changes replace effort options and invalid choices are rejected', async () => {
+  const mock = createMock(() => {}, () => ({ sample: 'Showcase', speed: 'Instant' }));
+  const reasoner = await mock.configure!('model', '2');
+  expect(reasoner.effort?.options.map(item => item.value)).toEqual(['High', 'Max']);
+  await expect(mock.configure!('effort', 'Medium')).rejects.toThrow();
+  expect((await mock.configure!('effort', 'Max')).effort?.currentValue).toBe('Max');
+  expect((await mock.configure!('model', '3')).effort).toBeUndefined();
+});
+
 test.each(samples)('%s reaches the expected boundary without waiting', async sample => {
   const events: AgentEvent[] = [];
   const mock = createMock(event => events.push(event), () => ({ sample, speed: 'Instant' }));

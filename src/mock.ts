@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import type { ModelConfig } from './config';
 import type { AgentEvent, AgentSession } from './agent';
 import type { SessionEvent } from './session';
 
@@ -142,7 +143,24 @@ function* stream(sample: Sample, instant: boolean): Generator<Step> {
   }
 }
 
+const models = [
+  ['Mock Flash', 'Medium', ['Low', 'Medium', 'High']],
+  ['Mock Pro', 'High', ['Low', 'Medium', 'High', 'Max']],
+  ['Mock Reasoner', 'High', ['High', 'Max']],
+  ['Mock Lite', '', []],
+  ['Mock Experimental Extended Reasoning Model', 'Medium', ['Medium', 'High']],
+] as const;
+
+function mockConfig(index: number): ModelConfig {
+  const [, currentValue, levels] = models[index];
+  return {
+    model: { id: 'model', currentValue: String(index), options: models.map(([name], i) => ({ value: String(i), name })) },
+    effort: levels.length ? { id: 'effort', currentValue, options: levels.map(name => ({ name, value: name })) } : undefined,
+  };
+}
+
 export function createMock(emit: (event: AgentEvent) => void, settings: () => Simulation): AgentSession {
+  let config = mockConfig(0);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pending: { key: number; turn: number } | undefined;
   function clear() { clearTimeout(timer); pending = undefined; }
@@ -150,7 +168,15 @@ export function createMock(emit: (event: AgentEvent) => void, settings: () => Si
   return {
     async start(_, preferences) {
       if (preferences.use_proxy && preferences.check_proxy) await invoke('check_proxy', { settings: preferences });
+      emit({ kind: 'config', config });
       emit({ kind: 'ready', id: 'mock' });
+    },
+    async configure(id, value) {
+      if (settings().speed === 'Normal') await new Promise(resolve => setTimeout(resolve, 500));
+      const selector = id === config.model.id ? config.model : config.effort;
+      if (selector?.id !== id || !selector.options.some(item => item.value === value)) throw new Error('Invalid mock option.');
+      config = id === config.model.id ? mockConfig(Number(value)) : { ...config, effort: { ...selector, currentValue: value } };
+      return config;
     },
     async prompt(turn) {
       const { sample, speed } = settings();

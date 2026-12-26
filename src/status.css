@@ -7,7 +7,18 @@
 }
 .status-bar { height: 34px; gap: 12px; padding-left: 4px; font-size: 12px; color: var(--muted); }
 .status-bar svg, .agent-name { flex: none; }
-.work-folder { max-width: 45%; }
+.work-folder { max-width: 45%; flex-shrink: 4; min-width: 14px; overflow: hidden; }
+.config-trigger { display: flex; align-items: center; gap: 2px; min-width: 30px; max-width: 40%; }
+.config-trigger span { text-overflow: ellipsis; overflow: hidden; }
+.config-trigger + .config-trigger { flex-shrink: .3; }
+.config-menu { min-width: 112px; max-width: min(350px, 80vw); }
+.config-menu button { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; padding: 7px 9px;
+  height: auto; text-align: left; white-space: normal; overflow-wrap: anywhere; background: transparent; }
+.config-menu [aria-checked=false] svg { visibility: hidden; }
+.config-menu [aria-checked=true] { color: var(--link); }
+.config-menu small { display: block; padding: 6px; color: var(--muted); }
+.status-bar .closing { white-space: normal; color: var(--ink); font-size: 14px; }
+.config-error { position: absolute; z-index: 3; top: 10px; left: 50%; transform: translateX(-50%); color: var(--error); background: var(--canvas); padding: 8px; }
 .work-folder span, .session-status span { overflow: hidden; text-overflow: ellipsis; }
 .flyout-trigger, .mock-panel header button { background: transparent; padding: 0 3px; border: 0; height: 24px; }
 .flyout { position: fixed; z-index: 10; background: var(--canvas); color: var(--ink); padding: 5px;
@@ -31,6 +42,10 @@
 .session-status + .settings-button::before {
   content: ''; position: absolute; left: -6px; width: 1px; height: 13px; background: var(--line);
 }
+@media (max-width: 700px) {
+  .status-bar:has(.config-trigger) .agent-name span { display: none; }
+  .status-bar:has(.config-trigger) { gap: 6px; }
+}
 @media (max-width: 560px) {
   .status-bar { gap: 8px; }
   .agent-name span { display: none; }
@@ -39,7 +54,7 @@
   .short-status { display: inline; }
 }
 @media (max-width: 440px) {
-  .session-status.ready span { display: none; }
+  .session-status.ready span, .work-folder span, .session-status:not(.waiting) span { display: none; }
   .session-status { max-width: 40%; }
 }
 @media (max-width: 310px) {
