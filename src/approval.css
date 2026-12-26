@@ -1,0 +1,77 @@
+.chat {
+  --attention: light-dark(#794809, #ffce81);
+  --attention-icon: light-dark(#af6506, #f6b955);
+  --attention-line: light-dark(#e4b566, #906728);
+  --attention-bg: light-dark(#fff6e3, #392e1d);
+}
+.approval {
+  margin-block: 8px;
+  border: 1px solid var(--attention-line);
+  border-radius: var(--content-radius);
+  background: var(--canvas);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.approval-heading, .approval-jump, .chat .session-status.waiting {
+  background: var(--attention-bg);
+  color: var(--attention);
+  border-color: var(--attention-line);
+}
+.approval-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-radius: 6px 6px 0 0;
+  padding: 8px 12px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.approval-heading svg, .approval-jump svg:first-child { color: var(--attention-icon); }
+.approval-body { padding: 11px 12px 12px; }
+.approval-body strong { font-weight: 600; }
+.approval pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 4px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  max-height: 25vh;
+  background: var(--surface);
+  font-size: calc(var(--text) * .93);
+}
+.approval summary { width: fit-content; cursor: pointer; color: var(--muted); margin-top: 6px; }
+.approval summary:hover { color: var(--ink); }
+.approval-options { margin-top: 12px; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.approval-options button {
+  display: block;
+  width: 100%;
+  min-height: 37px;
+  height: auto;
+  padding: 7px 11px;
+  background: var(--canvas);
+  border: none;
+  border-radius: 0;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  outline-offset: -2px;
+}
+.approval-options button + button { border-top: 1px solid var(--line); }
+.approval-options button:hover:enabled { background: var(--surface); }
+.approval-options small { margin-left: 9px; font-size: 12px; color: var(--muted); }
+.result .waiting { color: var(--attention); }
+.approval-jump {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 12px;
+  border-radius: 16px;
+  box-shadow: 0 2px 6px #0001;
+}
+.approval-jump.above { top: 10px; bottom: auto; }
+.approval-jump:hover:enabled { background: light-dark(#ffedc8, #503c1d); }
