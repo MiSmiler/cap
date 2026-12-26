@@ -1,5 +1,6 @@
 import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { Copy, Minus, Plus, Square, X } from 'lucide-react';
 import { useModal } from './useModal';
@@ -47,6 +48,16 @@ function Confirmation({ target, tabs, cancel, close }: { target: Target; tabs: T
     <p>{tasks > 0 && 'Active tasks will be stopped. '}{drafts > 0 && 'Unsent drafts will be discarded.'}</p>
     <div><button onClick={cancel}>Cancel</button><button onClick={close}>{tasks > 0 ? 'Stop and Close' : 'Close'}</button></div>
   </dialog>;
+}
+
+// WebView2 disables native zoom shortcuts along with browser reload shortcuts.
+// Read the current zoom separately from monitor DPI so wheel zoom stays in sync.
+async function zoom(key: string) {
+  const view = getCurrentWebview();
+  if (key === '0') return view.setZoom(1);
+  const dpi = await getCurrentWindow().scaleFactor();
+  const step = Math.round(window.devicePixelRatio / dpi * 10) + (key === '-' ? -1 : 1);
+  await view.setZoom(Math.min(30, Math.max(5, step)) / 10);
 }
 
 function WindowControls({ quit }: { quit: () => void }) {
@@ -162,6 +173,11 @@ export function Tabs({ children, settings, initial }: {
       }
       if (!event.ctrlKey || event.altKey) return;
       const key = event.key.toLowerCase();
+      if (isTauri() && navigator.userAgent.includes('Windows') && ['=', '+', '-', '0'].includes(key) && !event.metaKey) {
+        event.preventDefault();
+        void zoom(key).catch(error => console.error('Could not zoom the window.', error));
+        return;
+      }
       if (!['t', 'w', 'tab', ','].includes(key) && !/^[1-9]$/.test(key)) return;
       event.preventDefault();
       if (event.repeat && key !== 'tab') return;
