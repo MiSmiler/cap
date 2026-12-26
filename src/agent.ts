@@ -1,7 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { applyEvent, replay, type HistoryItem, type SessionEvent, type Turn } from './session';
-import type { ModelConfig } from './config';
+import { readConfig, type AcpOption, type ModelConfig } from './config';
 import type { Preferences } from './Settings';
 import { createMock, lastSimulation, rememberSimulation, scenarios, type Simulation } from './mock';
 
@@ -29,11 +29,16 @@ export interface AgentSession {
 }
 
 function acpSession(emit: (event: AgentEvent) => void): AgentSession {
-  const events = new Channel<AgentEvent>();
-  events.onmessage = emit;
+  const events = new Channel<AgentEvent | { kind: 'options'; options: AcpOption[] }>();
+  events.onmessage = event => emit(event.kind === 'options' ? { kind: 'config', config: readConfig(event.options) } : event);
   const id = events.id;
   return {
     start: (directory, settings, resume) => invoke('start_agent', { directory, settings, events, resume }),
+    async configure(configId, value) {
+      const config = readConfig(await invoke<AcpOption[]>('configure_session', { id, configId, value }));
+      if (!config) throw new Error('Missing model configuration.');
+      return config;
+    },
     load: sessionId => invoke('load_session', { id, sessionId }),
     prompt: (turn, text) => invoke('send_prompt', { id, turn, text }),
     stop: turn => invoke('cancel_prompt', { id, turn }),

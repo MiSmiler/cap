@@ -64,6 +64,7 @@ fn main() {
             agent::start_agent,
             agent::load_session,
             agent::end_agent,
+            agent::configure_session,
             agent::send_prompt,
             agent::cancel_prompt,
             agent::choose_permission,

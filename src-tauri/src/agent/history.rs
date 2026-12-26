@@ -84,6 +84,11 @@ impl Inbox {
                         message_id: chunk.message_id.map(|value| value.0.to_string()),
                     });
                 }
+                SessionUpdate::ConfigOptionUpdate(update) => {
+                    publish(Event::Options {
+                        options: update.config_options,
+                    });
+                }
                 SessionUpdate::SessionInfoUpdate(info) => {
                     if let Some(Some(title)) = info.title.as_opt_ref() {
                         publish(Event::Title {
@@ -176,7 +181,10 @@ pub(super) async fn select(
         )
         .await
         .map_err(|_| "Loading the session timed out. Reconnect to try again.")?;
-        if loaded.is_ok() {
+        if let Ok(response) = loaded {
+            if let Some(options) = response.config_options {
+                send(Event::Options { options });
+            }
             return Ok(id);
         }
         slot.release();

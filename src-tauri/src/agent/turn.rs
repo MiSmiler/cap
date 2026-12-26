@@ -1,7 +1,8 @@
 use super::{Agent, ConnectionTo, Event, Inbox, Publish, SessionId};
 use agent_client_protocol::v1::schema::{
-    CancelNotification, ContentBlock, ContentChunk, PermissionOption, PromptRequest, SessionUpdate,
-    StopReason, TextContent, ToolCallContent, ToolCallStatus, ToolCallUpdateFields,
+    CancelNotification, ContentBlock, ContentChunk, PermissionOption, PromptRequest,
+    SessionConfigOption, SessionUpdate, SetSessionConfigOptionRequest, StopReason, TextContent,
+    ToolCallContent, ToolCallStatus, ToolCallUpdateFields,
 };
 use serde::Serialize;
 use std::sync::Mutex;
@@ -10,6 +11,11 @@ use tokio::sync::{mpsc, oneshot};
 pub(super) enum Action {
     Close,
     Load(SessionId),
+    Configure {
+        config_id: String,
+        value: String,
+        reply: oneshot::Sender<Result<Vec<SessionConfigOption>, &'static str>>,
+    },
     Choose {
         key: u64,
         option: String,
@@ -189,6 +195,26 @@ pub(super) async fn run(
         };
         if matches!(action, Action::Close) {
             return Ok(());
+        }
+        if let Action::Configure {
+            config_id,
+            value,
+            reply,
+        } = action
+        {
+            let request =
+                SetSessionConfigOptionRequest::new(session.clone(), config_id, value.as_str());
+            let result = tokio::time::timeout(
+                std::time::Duration::from_secs(15),
+                connection.send_request(request).block_task(),
+            )
+            .await;
+            let _ = reply.send(match result {
+                Ok(Ok(response)) => Ok(response.config_options),
+                Ok(Err(_)) => Err("Agent rejected the configuration change."),
+                Err(_) => Err("Configuration change timed out."),
+            });
+            continue;
         }
         let Action::Prompt {
             turn,

@@ -9,8 +9,8 @@ use agent_client_protocol::{
     v1::{
         ConnectionTo,
         schema::{
-            InitializeRequest, NewSessionRequest, RequestPermissionRequest, SessionId,
-            SessionNotification, SessionUpdate,
+            InitializeRequest, NewSessionRequest, RequestPermissionRequest, SessionConfigOption,
+            SessionId, SessionNotification, SessionUpdate,
         },
     },
 };
@@ -37,6 +37,7 @@ use turn::{Action, Delta};
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Event {
     Creating,
+    Options { options: Vec<SessionConfigOption> },
     Ready { id: SessionId },
     Sessions { entries: Vec<history::Entry> },
     History { items: Vec<history::Item> },
@@ -69,6 +70,12 @@ impl Inbox {
             return;
         };
         if id != &notification.session_id {
+            return;
+        }
+        if let SessionUpdate::ConfigOptionUpdate(update) = notification.update {
+            publish(Event::Options {
+                options: update.config_options,
+            });
             return;
         }
         if let SessionUpdate::SessionInfoUpdate(info) = notification.update {
@@ -188,7 +195,11 @@ async fn protocol(
                     *stage = "ACP session creation timed out.";
                     return Ok(());
                 };
-                let id = result?.session_id;
+                let result = result?;
+                let id = result.session_id;
+                if let Some(options) = result.config_options {
+                    send(Event::Options { options });
+                }
                 if !slot.claim(&id) {
                     *stage = "This session is already open.";
                     return Ok(());
@@ -373,6 +384,27 @@ pub async fn load_session(
     sessions: tauri::State<'_, Sessions>,
 ) -> Result<(), &'static str> {
     sessions.dispatch(id, Action::Load(session_id.into())).await
+}
+
+#[tauri::command]
+pub async fn configure_session(
+    id: u32,
+    config_id: String,
+    value: String,
+    sessions: tauri::State<'_, Sessions>,
+) -> Result<Vec<SessionConfigOption>, &'static str> {
+    let (reply, result) = oneshot::channel();
+    sessions
+        .dispatch(
+            id,
+            Action::Configure {
+                config_id,
+                value,
+                reply,
+            },
+        )
+        .await?;
+    result.await.map_err(|_| "Session unavailable.")?
 }
 
 #[tauri::command]

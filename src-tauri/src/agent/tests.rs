@@ -148,6 +148,83 @@ impl Peer {
     }
 }
 
+#[tokio::test]
+async fn exchanges_config_options_and_handles_updates() {
+    let mut peer = Peer::connect(Arc::default());
+    let options = json!([{"id":"engine","category":"model","name":"Engine","type":"select","currentValue":"a","options":[{"value":"a","name":"Alpha"},{"value":"b","name":"Beta"}]}]);
+    for result in [
+        json!({"protocolVersion":1,"agentCapabilities":{}}),
+        json!({"sessionId":"s","configOptions":options}),
+    ] {
+        let request = peer.read().await;
+        peer.send(json!({"jsonrpc":"2.0","id":request["id"],"result":result}))
+            .await;
+    }
+    assert_eq!(peer.events.recv().await, Some(Event::Creating));
+    assert!(
+        matches!(peer.events.recv().await, Some(Event::Options { options }) if options.len() == 1)
+    );
+    assert!(matches!(
+        peer.events.recv().await,
+        Some(Event::Ready { .. })
+    ));
+    let (reply, result) = oneshot::channel();
+    peer.actions
+        .send(Action::Configure {
+            config_id: "engine".into(),
+            value: "b".into(),
+            reply,
+        })
+        .await
+        .unwrap();
+    let request = peer.read().await;
+    assert_eq!(request["method"], "session/set_config_option");
+    assert_eq!(
+        request["params"],
+        json!({"sessionId":"s","configId":"engine","value":"b"})
+    );
+    let mut updated = options;
+    updated[0]["currentValue"] = json!("b");
+    peer.send(json!({"jsonrpc":"2.0","id":request["id"],"result":{"configOptions":updated}}))
+        .await;
+    let confirmed = result.await.unwrap().unwrap();
+    assert_eq!(
+        serde_json::to_value(&confirmed).unwrap()[0]["currentValue"],
+        "b"
+    );
+    peer.send(json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"config_option_update","configOptions":updated}}})).await;
+    assert_eq!(
+        peer.events.recv().await,
+        Some(Event::Options { options: confirmed })
+    );
+    let (reply, result) = oneshot::channel();
+    peer.actions
+        .send(Action::Configure {
+            config_id: "engine".into(),
+            value: "unavailable".into(),
+            reply,
+        })
+        .await
+        .unwrap();
+    let request = peer.read().await;
+    peer.send(
+        json!({"jsonrpc":"2.0","id":request["id"],"error":{"code":-32602,"message":"unavailable"}}),
+    )
+    .await;
+    assert!(result.await.unwrap().is_err());
+    let (accepted, ack) = oneshot::channel();
+    peer.actions
+        .send(Action::Prompt {
+            turn: 0,
+            text: "Continue".into(),
+            accepted,
+        })
+        .await
+        .unwrap();
+    assert!(ack.await.unwrap());
+    assert_eq!(peer.read().await["method"], "session/prompt");
+}
+
 #[tokio::test(start_paused = true)]
 async fn missing_cancel_acknowledgement_does_not_unlock_the_next_prompt() {
     timeout(Duration::from_secs(20), async {
@@ -264,7 +341,11 @@ async fn lists_scoped_sessions_retries_and_continues_on_the_same_connection() {
                 peer.send(json!({"jsonrpc":"2.0","id":load["id"],"error":{"code":-32603,"message":"failed"}})).await;
                 assert!(matches!(peer.events.recv().await, Some(Event::LoadFailed { .. })));
             } else {
-                peer.send(json!({"jsonrpc":"2.0","id":load["id"],"result":{}})).await;
+                peer.send(json!({"jsonrpc":"2.0","id":load["id"],"result":{"configOptions":[{
+                    "category":"model","id":"engine","type":"select","name":"Engine","currentValue":"b",
+                    "options":[{"value":"b","name":"Beta"}]
+                }]}})).await;
+                assert!(matches!(peer.events.recv().await, Some(Event::Options { options }) if options.len() == 1));
             }
         }
         assert!(matches!(peer.events.recv().await, Some(Event::History { items }) if matches!(items.as_slice(), [history::Item::User {..}, history::Item::Agent {..}])));
