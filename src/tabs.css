@@ -1,7 +1,8 @@
-.workspace { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
+.workspace { height: 100dvh; display: grid; row-gap: 4px; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
 .workspace nav, .tabs, .tab { display: flex; align-items: center; gap: 4px; }
 .workspace nav { height: 36px; align-items: flex-end; gap: 0; background: light-dark(#e9ebed, #2b2d31); user-select: none; }
 .workspace nav > .icon { margin-bottom: 2px; }
+.workspace nav > .icon:hover:enabled { background: light-dark(#12192016, #ffffff21); color: var(--ink); }
 .drag-space { flex: 1 0 32px; height: 100%; }
 .window-controls { display: flex; flex: none; height: 100%; }
 .window-controls button {
