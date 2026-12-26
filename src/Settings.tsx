@@ -1,10 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import type { ModelDefault } from './config';
 import { useModal } from './useModal';
 import { invoke } from '@tauri-apps/api/core';
 import { Minus, Plus, Settings as Gear, X } from 'lucide-react';
 import './settings.css';
 
 export type Preferences = {
+  model_defaults?: Record<string, ModelDefault>;
   theme: 'light' | 'dark' | 'system';
   font_size: number;
   use_proxy: boolean;

@@ -9,7 +9,8 @@ import { SessionPicker } from './SessionPicker';
 import { Tabs, type Setup, type Summary } from './Tabs';
 import { SettingsDialog, applyAppearance, type Preferences } from './Settings';
 
-function Session({ setup, configure, settings, configured, remember, report, openSettings }: {
+function Session({ setup, configure, settings, configured, remember, report, openSettings, save }: {
+  save: (settings: Preferences) => Promise<void>;
   setup: Setup; configure: (setup: Setup) => void; openSettings: () => void;
   settings: Preferences; configured: boolean;
   remember: (directory: string) => void; report: (summary: Summary) => void;
@@ -24,7 +25,8 @@ function Session({ setup, configure, settings, configured, remember, report, ope
     }, resume);
   }
   if (stage === 'chat') return <Chat directory={setup.directory} agent={setup.mock ? 'Mock' : 'Antigravity'} connection={live}
-    retry={() => connect(false)} report={report} openSettings={openSettings} />;
+    retry={() => connect(false)} report={report} openSettings={openSettings}
+    saveDefault={value => save({ ...settings, model_defaults: { ...settings.model_defaults, [setup.mock ? 'mock' : 'agy']: value } })} />;
   return <>
     <Launcher setup={setup} configure={configure} start={() => connect(false)} resume={() => connect(true)} openSettings={openSettings} />
     {stage === 'picker' && live.view && <SessionPicker directory={setup.directory} view={live.view} load={live.load}
@@ -44,10 +46,14 @@ function App({ initial, recent, warning, configLoaded }: {
     invoke<string[]>('remember_directory', { directory, remove }).then(setPaths).catch(() => setNotice('Could not save recent folders.'));
   }
   const openSettings = () => setEditing(true);
+  async function save(next: Preferences) {
+    await invoke('save_settings', { settings: next });
+    setSettings(next);
+  }
   return <>
     <RecentFolders.Provider value={{ paths, remove: path => remember(path, true) }}>
       <Tabs initial={{ directory: paths[0] ?? '', mock: false }} settings={openSettings}>
-        {(report, setup, configure) => <Session setup={setup} configure={configure} settings={settings} openSettings={openSettings}
+        {(report, setup, configure) => <Session setup={setup} save={save} configure={configure} settings={settings} openSettings={openSettings}
           configured={configured} remember={remember} report={report} />}
       </Tabs>
     </RecentFolders.Provider>

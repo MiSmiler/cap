@@ -20,10 +20,17 @@ enum Theme {
 }
 
 #[derive(Deserialize, Serialize)]
+struct ModelDefault {
+    model: String,
+    effort: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
 #[serde(default)]
 pub struct Settings {
     theme: Theme,
     font_size: u8,
+    model_defaults: std::collections::BTreeMap<String, ModelDefault>,
     use_proxy: bool,
     proxy_url: String,
     check_proxy: bool,
@@ -34,6 +41,7 @@ impl Default for Settings {
         Self {
             theme: Theme::Light,
             font_size: 14,
+            model_defaults: Default::default(),
             use_proxy: false,
             proxy_url: String::new(),
             check_proxy: true,
@@ -177,6 +185,15 @@ fn save(path: &Path, settings: Settings) -> Result<()> {
         }
         doc[key] = value.into();
     }
+    for (agent, preference) in settings.model_defaults {
+        let entry = &mut doc["model_defaults"][&agent];
+        entry["model"] = toml_edit::value(preference.model);
+        if let Some(effort) = preference.effort {
+            entry["effort"] = toml_edit::value(effort);
+        } else if let Some(table) = entry.as_table_like_mut() {
+            table.remove("effort");
+        }
+    }
     replace(path, &doc.to_string())
         .map_err(|_| "Cannot save ~/.cap/config.toml. Check folder permissions.")
 }
@@ -227,6 +244,35 @@ fn update_folders(path: &Path, directory: String, remove: bool) -> Result<Vec<St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saves_agent_defaults_without_losing_other_agents_or_manual_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "font_size = 16\n# custom\nextra = true\n").unwrap();
+        let mut settings = load(&path).unwrap();
+        for agent in ["agy", "mock"] {
+            settings.model_defaults.insert(
+                agent.into(),
+                ModelDefault {
+                    model: agent.into(),
+                    effort: Some("medium".into()),
+                },
+            );
+        }
+        save(&path, settings).unwrap();
+        let mut saved = load(&path).unwrap();
+        saved.model_defaults.get_mut("mock").unwrap().effort = None;
+        save(&path, saved).unwrap();
+        let saved = load(&path).unwrap();
+        assert_eq!(
+            saved.model_defaults["agy"].effort.as_deref(),
+            Some("medium")
+        );
+        assert_eq!(saved.model_defaults["mock"].effort, None);
+        assert_eq!(saved.font_size, 16);
+        assert!(fs::read_to_string(path).unwrap().contains("# custom"));
+    }
 
     #[test]
     fn recent_folders_persist_across_reloads_and_migrate_the_last_folder() {

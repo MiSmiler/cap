@@ -7,9 +7,10 @@ import { needsConfirmation, selected, type Choice, type ModelConfig, type Select
 export type Controls = {
   config: ModelConfig; disabled: boolean; conversation: boolean;
   configure(id: string, value: string): void;
+  saveDefault(): void;
 };
 
-export function ModelControls({ config, disabled, conversation, configure }: Controls) {
+export function ModelControls({ config, disabled, conversation, configure, saveDefault }: Controls) {
   const [target, setTarget] = useState<Choice>();
   function menu(label: string, field: Selector) {
     const current = selected(field);
@@ -36,6 +37,9 @@ export function ModelControls({ config, disabled, conversation, configure }: Con
             }}><Check size={14} />{item.name}</button>
           </div>;
         })}
+        {field === config.model && <button className="save-default" role="menuitem" onClick={() => { close(); saveDefault(); }}>
+          Set as default
+        </button>}
       </div>}
     </Flyout>;
   }

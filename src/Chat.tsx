@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, LoaderCircle, Square, TriangleAlert, X } from 'lucide-react';
 import { CopyButton, Markdown } from './Markdown';
+import { preference, type ModelDefault } from './config';
 import { StatusBar } from './StatusBar';
 import type { Turn } from './session';
 import { Approval, Choose } from './Approval';
@@ -147,7 +148,8 @@ function isImeKey(event: KeyboardEvent) {
   return event.isComposing || event.keyCode === 229;
 }
 
-export function Chat({ directory, agent, connection, report, openSettings, retry }: {
+export function Chat({ directory, agent, connection, report, openSettings, retry, saveDefault }: {
+  saveDefault(value: ModelDefault): Promise<void>;
   retry: () => void;
   openSettings: () => void;
   directory: string;
@@ -157,6 +159,20 @@ export function Chat({ directory, agent, connection, report, openSettings, retry
 }) {
   const chat = useRef<HTMLDivElement>(null);
   const live = connection.view!;
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 3000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  async function remember() {
+    if (!live.config) return;
+    connection.dismissError();
+    try {
+      await saveDefault(preference(live.config));
+      setNotice('Default configuration saved.');
+    } catch { setNotice('Could not save the default configuration.'); }
+  }
   const turns = live.turns;
   const { draft, field, clear } = useDraft();
   const busy = turns.at(-1)?.status === 'running';
@@ -197,7 +213,10 @@ export function Chat({ directory, agent, connection, report, openSettings, retry
           {!sessionId && <button onClick={() => { retry(); field.current?.focus(); }}>Retry</button>}
         </div>}
     </Choose.Provider>
-    {live.configError && <div className="config-error" role="alert">{live.configError}</div>}
+    {(live.configError || notice) && <div className="config-notice" role={live.configError ? 'alert' : 'status'}>
+      {live.configError || notice}
+      <button className="icon" aria-label="Dismiss" onClick={() => { setNotice(''); connection.dismissError(); }}><X size={14} /></button>
+    </div>}
     <div className="column composer" onClick={event => {
       if (event.target === event.currentTarget) field.current?.focus();
     }}>
@@ -215,7 +234,7 @@ export function Chat({ directory, agent, connection, report, openSettings, retry
     <StatusBar settings={openSettings} session={{
       directory, folder, agent,
       state: live.status,
-      models: live.config && { config: live.config, conversation, configure: connection.configure,
+      models: live.config && { config: live.config, conversation, configure: connection.configure, saveDefault: remember,
         disabled: live.status !== 'Ready' || !!live.configuring },
       approval: pending ? goToApproval : undefined,
       mock: connection.controls && { ...connection.controls, reset: retry },

@@ -1,7 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { applyEvent, replay, type HistoryItem, type SessionEvent, type Turn } from './session';
-import { readConfig, type AcpOption, type ModelConfig } from './config';
+import { applyPreference, readConfig, type AcpOption, type ModelConfig } from './config';
 import type { Preferences } from './Settings';
 import { createMock, lastSimulation, rememberSimulation, scenarios, type Simulation } from './mock';
 
@@ -21,7 +21,7 @@ export type AgentEvent =
 export interface AgentSession {
   start(directory: string, settings: Preferences, resume: boolean): Promise<void>;
   load?(sessionId: string): Promise<void>;
-  configure?(id: string, value: string): Promise<ModelConfig>;
+  configure(id: string, value: string): Promise<ModelConfig>;
   prompt(turn: number, text: string): Promise<void>;
   stop(turn: number): Promise<void>;
   choose(key: number, option: string): Promise<void>;
@@ -99,7 +99,7 @@ export function useAgent() {
   const [mock, setMock] = useState(false);
   const active = useRef<number | null>(null);
   const changing = useRef(false);
-  const revision = useRef(0);
+  const latest = useRef<ModelConfig | undefined>(undefined);
 
   function disconnect() {
     const session = current.current;
@@ -114,6 +114,7 @@ export function useAgent() {
     current.current = session;
     setMock(simulate);
     changing.current = false;
+    latest.current = undefined;
     active.current = null;
     setView({ status: 'Initializing…', text: '', turns: [] });
     let connected = false;
@@ -122,7 +123,7 @@ export function useAgent() {
       if (event.kind === 'failed' || (event.kind === 'turn' && event.turn === active.current && event.event.kind === 'finish')) {
         active.current = null;
       }
-      if (event.kind === 'config') revision.current++;
+      if (event.kind === 'config') latest.current = event.config;
       if (event.kind === 'ready') {
         connected = true;
         onReady();
@@ -130,6 +131,12 @@ export function useAgent() {
       if (event.kind === 'failed' && resume && !connected) disconnect();
       const now = performance.now();
       setView(prev => prev && update(prev, event, now));
+      if (event.kind === 'ready' && !resume && latest.current) {
+        const desired = settings?.model_defaults?.[simulate ? 'mock' : 'agy'];
+        const initial = latest.current;
+        if (desired) void modify(session, change => applyPreference(initial, desired, change),
+          'Could not apply the saved default. Check the current model and effort.');
+      }
     }
     try {
       await previous?.close();
@@ -156,22 +163,40 @@ export function useAgent() {
     });
   }
 
-  async function configure(id: string, value: string) {
-    const session = current.current;
-    if (!session?.configure || active.current !== null || changing.current || view?.status !== 'Ready') return;
-    const before = revision.current;
+  async function modify(session: AgentSession, run: (change: AgentSession['configure']) => Promise<unknown>, message: string) {
     changing.current = true;
     setView(prev => prev && { ...prev, configuring: true, configError: undefined });
+    let configError: string | undefined;
     try {
-      const config = await session.configure(id, value);
-      if (current.current !== session) return;
-      const receivedUpdate = before !== revision.current;
-      setView(prev => prev && { ...prev, config: receivedUpdate ? prev.config : config, configuring: false });
+      await run(async (id, value) => {
+        const before = latest.current;
+        const response = await session.configure(id, value);
+        if (current.current !== session) throw new Error('Session closed.');
+        // A notification received while waiting is more recent than the request snapshot.
+        if (before === latest.current) latest.current = response;
+        const config = latest.current;
+        if (!config) throw new Error('Configuration unavailable.');
+        setView(prev => prev && { ...prev, config });
+        return config;
+      });
     } catch {
-      if (current.current === session) setView(prev => prev && { ...prev, configuring: false, configError: 'Could not change the session configuration.' });
+      configError = message;
     } finally {
-      if (current.current === session) changing.current = false;
+      if (current.current === session) {
+        changing.current = false;
+        setView(prev => prev && { ...prev, configuring: false, configError });
+      }
     }
+  }
+
+  function configure(id: string, value: string) {
+    const session = current.current;
+    if (!session || active.current !== null || changing.current || view?.status !== 'Ready') return;
+    void modify(session, change => change(id, value), 'Could not change the session configuration.');
+  }
+
+  function dismissError() {
+    setView(prev => prev && { ...prev, configError: undefined });
   }
 
   function prompt(text: string) {
@@ -221,5 +246,5 @@ export function useAgent() {
     },
     run: () => prompt(scenarios[simulation.sample][0]),
   } : undefined;
-  return { view, start, load, disconnect, choose, prompt, stop, controls, configure };
+  return { view, start, load, disconnect, choose, prompt, stop, controls, configure, dismissError };
 }
