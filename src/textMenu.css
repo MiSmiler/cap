@@ -1,0 +1,15 @@
+.text-menu { font: var(--ui-font)/1.5 'Segoe UI', system-ui, sans-serif; user-select: none; }
+.text-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  height: var(--ui-compact);
+  padding: 0 6px;
+  background: transparent;
+  border: 0;
+  outline-offset: -1px;
+}
+.text-menu span { font-size: var(--ui-caption); }
+.text-menu button:enabled span { color: var(--muted); }

@@ -18,6 +18,7 @@ export function useDraft() {
     let before = snapshot(input);
     let after = before;
     let group = '';
+    let pasting = false;
     let time = 0;
     function restore(backwards: boolean) {
       const step = (backwards ? undo : redo).pop();
@@ -40,10 +41,15 @@ export function useDraft() {
       if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
         event.preventDefault();
         restore(event.inputType === 'historyUndo');
-      } else before = snapshot(input);
+      } else {
+        pasting = event.inputType === 'insertFromPaste';
+        before = snapshot(input);
+      }
     }
     function change(event: Event) {
-      const type = (event as InputEvent).inputType;
+      // The menu's insertText command must not merge a paste with adjacent typing.
+      const type = pasting ? 'insertFromPaste' : (event as InputEvent).inputType;
+      pasting = false;
       const contiguous = before.start === after.start && before.end === after.end && before.start === before.end;
       const merge = type === group && (type === 'insertCompositionText' || (contiguous && event.timeStamp - time < 1000 &&
         ['insertText', 'deleteContentBackward', 'deleteContentForward'].includes(type)));
