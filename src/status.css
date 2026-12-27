@@ -19,9 +19,18 @@
 .config-menu small { display: block; padding: 6px; color: var(--muted); }
 .status-bar .closing { white-space: normal; color: var(--ink); }
 .config-menu .save-default { margin-top: 3px; border-top: 1px solid var(--line); border-radius: 0; padding-left: 25px; }
-.config-notice { position: absolute; z-index: 3; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center;
-  gap: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); padding: 4px 10px; box-shadow: 0 2px 10px #0001; }
-.config-notice[role=alert] { color: var(--error); }
+.config-notice {
+  --tone: light-dark(#267248, #88d5a5);
+  position: absolute; z-index: 3; top: 46px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; width: max-content; max-width: calc(100% - 24px);
+  padding: 5px 6px 5px 12px; border-radius: 10px; box-shadow: 0 3px 12px #0002;
+  border: 1px solid color-mix(in srgb, var(--tone) 30%, var(--canvas));
+  background: color-mix(in srgb, var(--tone) 6%, var(--canvas));
+}
+.config-notice[role=alert] { --tone: var(--error); }
+.config-notice > svg, .config-notice .icon { flex: none; color: var(--tone); }
+.config-notice span { overflow-wrap: anywhere; }
+.config-notice strong { color: var(--tone); margin-right: 4px; }
 .work-folder span, .session-status span { overflow: hidden; text-overflow: ellipsis; }
 .flyout-trigger, .mock-panel header button { background: transparent; padding: 0 3px; border: 0; height: var(--ui-compact); }
 .flyout { position: fixed; z-index: 10; background: var(--canvas); color: var(--ink); padding: 4px;

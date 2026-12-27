@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, LoaderCircle, Square, TriangleAlert, X } from 'lucide-react';
 import { CopyButton, Markdown } from './Markdown';
-import { preference, type ModelDefault } from './config';
+import { preference, selected, type ModelDefault } from './config';
 import { StatusBar } from './StatusBar';
 import type { Turn } from './session';
 import { Approval, Choose } from './Approval';
@@ -159,10 +159,11 @@ export function ChatPage({ directory, agent, connection, report, openSettings, r
 }) {
   const chat = useRef<HTMLDivElement>(null);
   const live = connection.view!;
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<{ saved: string } | { error: string }>();
+  const configError = live.configError ?? (notice && 'error' in notice ? notice.error : undefined);
   useEffect(() => {
     if (!notice) return;
-    const timer = setTimeout(() => setNotice(''), 3000);
+    const timer = setTimeout(() => setNotice(undefined), 3000);
     return () => clearTimeout(timer);
   }, [notice]);
   async function remember() {
@@ -170,8 +171,9 @@ export function ChatPage({ directory, agent, connection, report, openSettings, r
     connection.dismissError();
     try {
       await saveDefault(preference(live.config));
-      setNotice('Default configuration saved.');
-    } catch { setNotice('Could not save the default configuration.'); }
+      const { model, effort } = live.config;
+      setNotice({ saved: effort ? `${selected(model)} · ${selected(effort)}` : selected(model) });
+    } catch { setNotice({ error: 'Could not save the default configuration.' }); }
   }
   const turns = live.turns;
   const { draft, field, clear } = useDraft();
@@ -213,9 +215,10 @@ export function ChatPage({ directory, agent, connection, report, openSettings, r
           {!sessionId && <button onClick={() => { retry(); field.current?.focus(); }}>Retry</button>}
         </div>}
     </Choose.Provider>
-    {(live.configError || notice) && <div className="config-notice" role={live.configError ? 'alert' : 'status'}>
-      {live.configError || notice}
-      <button className="icon" aria-label="Dismiss" onClick={() => { setNotice(''); connection.dismissError(); }}><X size={14} /></button>
+    {(configError || notice) && <div className="config-notice" role={configError ? 'alert' : 'status'}>
+      {configError ? <CircleAlert size={17} /> : <Check size={17} strokeWidth={3} />}
+      <span>{configError || (notice && 'saved' in notice && <><strong>Default saved</strong> {notice.saved}</>)}</span>
+      <button className="icon" aria-label="Dismiss" onClick={() => { setNotice(undefined); connection.dismissError(); }}><X size={14} /></button>
     </div>}
     <div className="column composer" onClick={event => {
       if (event.target === event.currentTarget) field.current?.focus();
