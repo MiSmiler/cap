@@ -25,9 +25,8 @@ export function Approval({ tool, request }: { tool: Tool; request: Permission })
   }
   return <section className="approval" aria-label={`Permission required: ${tool.title}`}>
     <div className="approval-heading" role="status">
-      <TriangleAlert size={14} aria-hidden="true" />
-      <div className="permission-label">Permission required</div>
-      <span>{tool.title}</span>
+      <span className="permission-label"><TriangleAlert size={15} aria-hidden="true" />Permission required</span>
+      <span className="permission-title">{tool.title}</span>
     </div>
     <div className="approval-body">
       <ToolCallDetails tool={tool} />
@@ -35,8 +34,8 @@ export function Approval({ tool, request }: { tool: Tool; request: Permission })
         {request.options.map(item => {
           const hint = scope(item);
           const Icon = item.kind.startsWith('allow_') ? Check : item.kind.startsWith('reject_') ? X : ChevronRight;
-          return <button key={item.optionId} disabled={!choose || sending} onClick={() => select(item.optionId)}>
-            <Icon size={14} aria-hidden="true" />
+          return <button key={item.optionId} data-kind={item.kind} disabled={!choose || sending} onClick={() => select(item.optionId)}>
+            <Icon size={15} aria-hidden="true" />
             <span>{item.name}{hint && <small>{hint}</small>}</span>
           </button>;
         })}
