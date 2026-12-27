@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
 import './style.css';
+import { installTextMenu } from './textMenu';
 import { ChatPage } from './ChatPage';
 import { LauncherPage, RecentFolders } from './LauncherPage';
 import { useAgent } from './agent';
@@ -82,4 +83,5 @@ async function launch() {
     recent={state.status === 'fulfilled' ? state.value.recent : []} />);
 }
 
+installTextMenu();
 void launch();

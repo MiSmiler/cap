@@ -1,4 +1,5 @@
 import { memo, useEffect, useId, useState, type ReactNode } from 'react';
+import { markdownSources, markSourceRanges } from './markdownSelection';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remend from 'remend';
@@ -36,7 +37,7 @@ export function CopyButton({ text, label, showLabel = false }: { text: string; l
   </button>;
 }
 
-function Link({ href, children }: { href?: string; children?: ReactNode }) {
+function Link({ href, children, 'data-md': span }: { href?: string; children?: ReactNode; 'data-md'?: string }) {
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const pathId = useId();
@@ -45,13 +46,13 @@ function Link({ href, children }: { href?: string; children?: ReactNode }) {
     let path = href;
     try { path = decodeURI(href); } catch { /* Preserve malformed paths verbatim. */ }
     return <>
-      <a href={`#${pathId}`} title={path} aria-controls={pathId} aria-expanded={expanded}
+      <a data-md={span} href={`#${pathId}`} title={path} aria-controls={pathId} aria-expanded={expanded}
         onClick={event => { event.preventDefault(); setExpanded(!expanded); }}
         onAuxClick={event => event.preventDefault()}>{children}</a>
       <span id={pathId} hidden={!expanded} className="file-path"> {path}</span>
     </>;
   }
-  return <><a href={href} onClick={event => {
+  return <><a data-md={span} href={href} onClick={event => {
     event.preventDefault();
     openUrl(href).catch(() => setFailed(true));
   }} onAuxClick={event => event.preventDefault()}>{children}</a>
@@ -62,7 +63,7 @@ function Link({ href, children }: { href?: string; children?: ReactNode }) {
 const components: Components = {
   a: Link,
   img: ({ alt }) => <>{alt}</>,
-  table: ({ children }) => <div className="table-scroll"><table>{children}</table></div>,
+  table: ({ children, node: _, ...props }) => <div className="table-scroll"><table {...props}>{children}</table></div>,
   pre: ({ node, children }) => {
     const code = node?.children[0];
     if (code?.type !== 'element' || code.tagName !== 'code') return <pre>{children}</pre>;
@@ -71,7 +72,7 @@ const components: Components = {
     const language = String(code.properties.className ?? '').replace(/^language-/, '');
     const highlighted = language && hljs.getLanguage(language)
       ? hljs.highlight(source, { language, ignoreIllegals: true }).value : null;
-    return <div className="code-block">
+    return <div className="code-block" data-md={node?.properties['data-md']}>
       <div className="code-heading">{language || 'Text'}<CopyButton text={source} label="Copy code" /></div>
       <pre>{highlighted === null ? <code>{source}</code>
         : <code dangerouslySetInnerHTML={{ __html: highlighted }} />}</pre>
@@ -83,8 +84,8 @@ const plugins = [remarkGfm];
 
 export const Markdown = memo(function Markdown({ source, streaming }: { source: string; streaming: boolean }) {
   const display = streaming ? remend(source, { linkMode: 'text-only', pendingInlineMarkers: true }) : source;
-  return <div className="markdown">
-    <ReactMarkdown skipHtml remarkPlugins={plugins} components={components}
+  return <div className="markdown" ref={element => { if (element) markdownSources.set(element, display); }}>
+    <ReactMarkdown skipHtml remarkPlugins={plugins} rehypePlugins={[markSourceRanges]} components={components}
       urlTransform={(url, key) => key === 'href' && /^(?:https?:\/\/|[a-z]:[\\/]|file:|\.{0,2}\/)/i.test(url) ? url : ''}>
       {display}
     </ReactMarkdown>
