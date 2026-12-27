@@ -141,7 +141,7 @@ export function useAgent() {
       if (event.kind === 'failed' && resume && !connected) disconnect();
       const now = performance.now();
       setView(prev => prev && update(prev, event, now));
-      if (event.kind === 'ready' && !resume && latest.current) {
+      if (event.kind === 'ready' && latest.current) {
         const desired = settings?.model_defaults?.[simulate ? 'mock' : 'agy'];
         const initial = latest.current;
         if (desired) void modify(session, change => applyPreference(initial, desired, change),

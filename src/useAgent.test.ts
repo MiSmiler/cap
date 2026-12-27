@@ -165,18 +165,29 @@ test('a new Mock session uses the Mock default rather than the ACP default', asy
   expect(result.current.view?.config?.model.currentValue).toBe('1');
 });
 
-test('resuming keeps the loaded model without submitting a default', async () => {
+test.each([
+  { saved: { model: 'saved', effort: 'medium' }, expected: 'medium' },
+  { saved: undefined, expected: 'high' },
+])('resuming with default $saved ends at $expected effort', async ({ saved, expected }) => {
   const { result, start } = page();
-  const session = await start(preferences(), true);
+  const session = await start({ ...preferences(), model_defaults: saved && { agy: saved } }, true);
+  const loaded = (currentValue: string): AcpOption[] => [...options('saved'), {
+    id: 'level', category: 'thought_level', type: 'select', currentValue,
+    options: ['medium', 'high'].map(value => ({ value, name: value })),
+  }];
   const entry = { id: 'existing' };
   act(() => session.emit({ kind: 'sessions', entries: [entry] }));
   act(() => result.current.load(entry));
-  await act(async () => {
-    session.emit({ kind: 'options', options: options('initial') });
-    session.emit({ kind: 'ready', id: entry.id });
+  act(() => session.emit({ kind: 'options', options: loaded('high') }));
+  expect(configure).not.toHaveBeenCalled();
+  configure.mockResolvedValueOnce(loaded('medium'));
+  await act(async () => session.emit({ kind: 'ready', id: entry.id }));
+  expect(configure).toHaveBeenCalledTimes(saved ? 1 : 0);
+  if (saved) expect(call).toHaveBeenCalledWith('configure_session', {
+    id: session.id, configId: 'level', value: 'medium',
   });
-  expect(call).not.toHaveBeenCalledWith('configure_session', expect.anything());
-  expect(result.current.view?.config?.model.currentValue).toBe('initial');
+  expect(result.current.view?.config?.effort?.currentValue).toBe(expected);
+  expect(result.current.view?.configError).toBeUndefined();
 });
 
 test('a failed change keeps the last confirmed session model without changing defaults', async () => {
