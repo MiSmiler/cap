@@ -14,7 +14,9 @@ Cap is a compact desktop ACP client for reading long conversations and working a
 
 ## Visual review for user-visible changes
 
-1. Before editing, capture the affected views and other consumers of shared styles. Record which changes are intentional. See [visual checks](README.md#visual-checks) for reproducible offline captures.
-2. Render the same states after editing. Include relevant hover, focus, selected and disabled states. Check narrow windows and both themes when layout or shared styles change.
-3. Open and inspect the images themselves, both whole windows and control details. Compare spacing, alignment, density, contrast and visual hierarchy. Investigate unexpected differences, fix regressions and inspect fresh captures. Passing DOM checks and generating files alone do not count.
-4. Report functional checks separately from the images reviewed and any gaps. Use WebView2 for native behavior; never use real conversations or credentials as screenshot fixtures.
+1. Before editing, start a [visual review](README.md#visual-checks) with `--fresh` once. Capture and open the affected views and other consumers of shared styles. Unless asked to redesign, use the existing UI as the reference. Identify what should change and what should stay consistent.
+2. Render the same states after editing with `--compare before`. Include relevant hover, focus, selected and disabled states. Check narrow windows and both themes when layout or shared styles change.
+3. Open the side-by-side images, whole windows first, then control details. Compare hierarchy, density, spacing, alignment, contrast and consistency with neighboring controls. What looks worse, even if intentional? Prefer the smallest change that solves the problem. Revise or undo your own regressions and inspect fresh results.
+4. Report the visual judgment, images reviewed, trade-offs and gaps separately from functional checks. Only count images successfully captured for the revision under review. DOM checks and file generation alone do not count. Leave the captures for inspection until the next review.
+
+Use WebView2 for native behavior; never use real conversations or credentials as screenshot fixtures.

@@ -1,17 +1,75 @@
 """Capture reproducible UI states without a native agent or user data."""
 import argparse
+import base64
 from contextlib import contextmanager
 from pathlib import Path
 import re
 import subprocess
 import socket
+from tempfile import TemporaryDirectory
 import time
 from urllib.request import urlopen
 
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
-GROUPS = ('launcher', 'tabs', 'session', 'menus', 'dialogs', 'content')
+VISUAL = ROOT / '.scratch' / 'visual'
+# Ownership lets a failed retry invalidate just the requested groups.
+GROUPS = {
+    'launcher': ('launcher', 'new-session-hover', 'resume-session-hover'),
+    'tabs': ('add-hover', 'tabs', 'close-hover'),
+    'session': ('ready', 'long-name', 'working', 'disconnected'),
+    'menus': ('mock', 'model', 'effort', 'switch'),
+    'dialogs': ('settings', 'folder', 'resume', 'close'),
+    'content': ('showcase', 'showcase-start', 'long-read', 'long-read-start',
+                'tool-calls', 'tool-failure', 'permission'),
+}
+
+
+def invalidate(output, groups):
+    for folder in (output, output / 'compare'):
+        if folder.resolve() != folder:
+            raise ValueError(f'Refusing to clear redirected path: {folder}')
+    for group in groups:
+        for name in GROUPS[group]:
+            for suffix in ('.png', '-detail.png'):
+                for folder in (output, output / 'compare'):
+                    (folder / (name + suffix)).unlink(missing_ok=True)
+
+
+def compare(page, baseline, staged):
+    target = staged / 'compare'
+    target.mkdir()
+    for image in staged.glob('*.png'):
+        reference = baseline / image.name
+        if not reference.is_file():
+            print(f'No matching baseline: {reference}')
+            continue
+        sources = [base64.b64encode(path.read_bytes()).decode() for path in (reference, image)]
+        data = page.evaluate('''async sources => {
+            const images = await Promise.all(sources.map(async source => {
+                const image = new Image();
+                image.src = 'data:image/png;base64,' + source;
+                await image.decode();
+                return image;
+            }));
+            const width = Math.max(...images.map(image => image.width));
+            const canvas = document.createElement('canvas');
+            canvas.width = width * 2 + 12;
+            canvas.height = Math.max(...images.map(image => image.height)) + 32;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#dedede';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#333';
+            ctx.font = '14px sans-serif';
+            images.forEach((image, i) => {
+                const x = i * (width + 12);
+                ctx.fillText(i ? 'After' : 'Before', x + 6, 21);
+                ctx.drawImage(image, x, 32);
+            });
+            return canvas.toDataURL().split(',')[1];
+        }''', sources)
+        (target / image.name).write_bytes(base64.b64decode(data))
 
 
 @contextmanager
@@ -73,11 +131,21 @@ def capture(page, url, output, group):
         return page.get_by_role('button', name=name, exact=True)
 
     def snap(name, detail=None):
+        if name not in GROUPS[group]:
+            raise ValueError(f'Unregistered capture: {group}/{name}')
         page.evaluate('document.fonts.ready.then(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))')
         options = dict(animations='disabled', caret='hide')
         page.screenshot(path=output / f'{name}.png', **options)
         if detail:
-            page.locator(detail).screenshot(path=output / f'{name}-detail.png', **options)
+            clip = page.locator(detail).evaluate('''node => {
+                const rect = node.getBoundingClientRect();
+                const x = Math.max(0, Math.floor(rect.left) - 16);
+                const y = Math.max(0, Math.floor(rect.top) - 16);
+                const below = node.matches('.flyout') ? 36 : 16;
+                return {x, y, width: Math.min(innerWidth, Math.ceil(rect.right) + 16) - x,
+                              height: Math.min(innerHeight, Math.ceil(rect.bottom) + below) - y};
+            }''')
+            page.screenshot(path=output / f'{name}-detail.png', clip=clip, **options)
 
     def start(mock=True):
         if mock:
@@ -171,27 +239,47 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('groups', nargs='*', help=', '.join(GROUPS))
     parser.add_argument('--batch', default='latest')
+    parser.add_argument('--fresh', action='store_true', help='Clear previous review captures across all batches')
+    parser.add_argument('--compare', metavar='BATCH', help='Pair new captures with matching baseline images')
     parser.add_argument('--theme', choices=['light', 'dark'], default='light')
     parser.add_argument('--width', type=int, default=800)
     parser.add_argument('--height', type=int, default=660)
     parser.add_argument('--scale', type=float, default=1)
     args = parser.parse_args()
-    if not re.fullmatch(r'[A-Za-z0-9_-]+', args.batch) or set(args.groups) - set(GROUPS):
-        parser.error('Invalid group or batch name.')
-    output = ROOT / '.scratch' / 'visual' / args.batch / f'{args.theme}-{args.width}x{args.height}@{args.scale:g}'
+    for batch in (args.batch, args.compare):
+        if batch is not None and not re.fullmatch(r'[A-Za-z0-9_-]+', batch):
+            parser.error('Invalid batch name.')
+    if set(args.groups) - set(GROUPS):
+        parser.error('Invalid group name.')
+    if args.compare and (args.fresh or args.compare.lower() == args.batch.lower()):
+        parser.error('Comparison requires a separate, preserved baseline batch.')
+    groups = args.groups or GROUPS
+    config = f'{args.theme}-{args.width}x{args.height}@{args.scale:g}'
+    output = VISUAL / args.batch / config
+    if args.fresh:
+        for folder in VISUAL.glob('*/*'):
+            if re.fullmatch(r'(light|dark)-\d+x\d+@[\d.e+-]+', folder.name) and folder.is_dir():
+                invalidate(folder, GROUPS)
+    invalidate(output, groups)
     output.mkdir(parents=True, exist_ok=True)
-    print(output)
-    with server() as url, sync_playwright() as pw:
+    with TemporaryDirectory(dir=VISUAL) as temp, server() as url, sync_playwright() as pw:
+        staged = Path(temp)
         browser = pw.chromium.launch(channel='msedge')
-        for group in args.groups or GROUPS:
+        for group in groups:
             page = browser.new_page(viewport={'width': args.width, 'height': args.height},
                                     device_scale_factor=args.scale, reduced_motion='reduce')
             page.set_default_timeout(6000)
             page.add_init_script(IPC.replace('THEME', repr(args.theme)))
-            capture(page, url, output, group)
+            capture(page, url, staged, group)
             page.close()
-            print(f'Captured {group}')
+        if args.compare:
+            compare(browser.new_page(), VISUAL / args.compare / config, staged)
         browser.close()
+        for image in staged.rglob('*.png'):
+            target = output / image.relative_to(staged)
+            target.parent.mkdir(exist_ok=True)
+            image.replace(target)
+    print(f'Captured {", ".join(groups)}: {output}')
 
 
 if __name__ == '__main__':
