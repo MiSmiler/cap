@@ -69,7 +69,7 @@ button:disabled { color: #83888c; cursor: default; }
   border-radius: 3px;
   outline-offset: -1px;
 }
-.launcher { width: min(100%, 420px); min-width: 0; }
+.launcher-page { width: min(100%, 420px); min-width: 0; }
 .launch-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 @media (max-width: 340px) { .launch-actions { grid-template-columns: 1fr; } }
 .launch-actions button {
@@ -78,17 +78,17 @@ button:disabled { color: #83888c; cursor: default; }
 }
 .launch-actions .primary:enabled { background: var(--surface); }
 .launch-actions button:hover:enabled { background: light-dark(#ebecee, #37393f); }
-.launcher .status-bar { margin-top: 6px; }
-.launcher .work-folder { background: transparent; padding: 0 3px; border: none; height: var(--ui-compact); }
-.launcher .agent { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.launcher .agent select {
+.launcher-page .status-bar { margin-top: 6px; }
+.launcher-page .work-folder { background: transparent; padding: 0 3px; border: none; height: var(--ui-compact); }
+.launcher-page .agent { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.launcher-page .agent select {
   width: auto; field-sizing: content; height: var(--ui-compact); padding: 0 3px;
   border: 0; background: transparent; color: inherit;
 }
-.launcher .agent select:hover { background: var(--surface); }
-.launcher .agent select:focus-visible { outline: 1px solid var(--muted); }
-.launcher .agent option { background: var(--canvas); }
-.launcher .settings-button { margin-left: auto; }
+.launcher-page .agent select:hover { background: var(--surface); }
+.launcher-page .agent select:focus-visible { outline: 1px solid var(--muted); }
+.launcher-page .agent option { background: var(--canvas); }
+.launcher-page .settings-button { margin-left: auto; }
 .folder-picker { width: min(420px, 95vw); border: 1px solid var(--line); border-radius: var(--panel-radius); padding: 0; background: var(--canvas); color: inherit; }
 .folder-picker::backdrop { background: #0002; }
 .folder-picker form { width: 100%; padding: 12px 14px; }

@@ -58,7 +58,7 @@
   .short-status { display: inline; }
 }
 @media (max-width: 440px) {
-  .chat .work-folder span, .session-status:not(.waiting) span { display: none; }
+  .chat-page .work-folder span, .session-status:not(.waiting) span { display: none; }
   .session-status { max-width: 40%; }
 }
 @media (max-width: 310px) {

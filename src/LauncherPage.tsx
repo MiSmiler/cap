@@ -8,7 +8,7 @@ import { useModal } from './useModal';
 
 export const RecentFolders = createContext<{ paths: string[]; remove: (path: string) => void }>({ paths: [], remove: () => {} });
 
-function DirectoryPicker({ initial, select, cancel }: {
+function FolderPicker({ initial, select, cancel }: {
   initial: string; select: (path: string) => void; cancel: () => void;
 }) {
   const { paths, remove } = useContext(RecentFolders);
@@ -69,7 +69,7 @@ function DirectoryPicker({ initial, select, cancel }: {
   </dialog>;
 }
 
-export function Launcher({ setup, configure, start, resume, openSettings }: {
+export function LauncherPage({ setup, configure, start, resume, openSettings }: {
   resume: () => void;
   setup: Setup; configure: (setup: Setup) => void; start: () => void; openSettings: () => void;
 }) {
@@ -83,7 +83,7 @@ export function Launcher({ setup, configure, start, resume, openSettings }: {
     requestAnimationFrame(() => primary.current?.focus());
   }
   return <main>
-    <div className="launcher">
+    <div className="launcher-page">
       <div className="launch-actions">
         <button ref={primary} className="primary" disabled={!directory} onClick={start}><Plus size={16} /> New Session</button>
         <button disabled={!directory || mock} title={mock ? 'Mock sessions have no history' : undefined} onClick={resume}>
@@ -103,7 +103,7 @@ export function Launcher({ setup, configure, start, resume, openSettings }: {
         </div>
         <SettingsButton onOpen={openSettings} />
       </div>
-      {picking && <DirectoryPicker initial={directory} select={path => update({ directory: path, mock })} cancel={() => setPicking(false)} />}
+      {picking && <FolderPicker initial={directory} select={path => update({ directory: path, mock })} cancel={() => setPicking(false)} />}
     </div>
   </main>;
 }

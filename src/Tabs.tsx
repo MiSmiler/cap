@@ -8,7 +8,7 @@ import './tabs.css';
 
 export const OpenSessions = createContext(new Map<string, () => void>());
 
-export type Summary = {
+export type PageSummary = {
   sessionId?: string;
   title: string;
   status: 'Idle' | 'Connecting' | 'Working' | 'Permission required' | 'Error';
@@ -16,25 +16,25 @@ export type Summary = {
   draft: boolean;
 };
 export type Setup = { directory: string; mock: boolean };
-type Tab = Summary & { id: number; unread: boolean; setup: Setup };
+type TabState = PageSummary & { id: number; unread: boolean; setup: Setup };
 type Target = number | 'window';
-type Report = (summary: Summary) => void;
-const blank = (id: number, setup: Setup): Tab => ({ id, setup, title: 'New Tab', status: 'Idle', conversation: false, draft: false, unread: false });
-const busy = (tab: Tab) => tab.status === 'Working' || tab.status === 'Permission required';
-const atRisk = (tab: Tab) => busy(tab) || tab.draft;
+type ReportPageSummary = (summary: PageSummary) => void;
+const blank = (id: number, setup: Setup): TabState => ({ id, setup, title: 'New Tab', status: 'Idle', conversation: false, draft: false, unread: false });
+const busy = (tab: TabState) => tab.status === 'Working' || tab.status === 'Permission required';
+const atRisk = (tab: TabState) => busy(tab) || tab.draft;
 
-function Panel({ id, active, update, children }: {
-  id: number; active: boolean; update: (id: number, summary: Summary) => void; children: (report: Report) => ReactNode;
+function Page({ id, active, update, children }: {
+  id: number; active: boolean; update: (id: number, summary: PageSummary) => void; children: (report: ReportPageSummary) => ReactNode;
 }) {
-  const panel = useRef<HTMLDivElement>(null);
-  const report = useCallback((info: Summary) => update(id, info), [id, update]);
+  const page = useRef<HTMLDivElement>(null);
+  const report = useCallback((info: PageSummary) => update(id, info), [id, update]);
   useLayoutEffect(() => {
-    if (active) panel.current?.querySelector<HTMLElement>('textarea, .launcher .primary:enabled, .launcher .work-folder')?.focus({ preventScroll: true });
+    if (active) page.current?.querySelector<HTMLElement>('textarea, .launcher-page .primary:enabled, .launcher-page .work-folder')?.focus({ preventScroll: true });
   }, [active]);
-  return <div className="panel" ref={panel} inert={!active} hidden={!active}>{children(report)}</div>;
+  return <div className="page" ref={page} inert={!active} hidden={!active}>{children(report)}</div>;
 }
 
-function Confirmation({ target, tabs, cancel, close }: { target: Target; tabs: Tab[]; cancel: () => void; close: () => void }) {
+function Confirmation({ target, tabs, cancel, close }: { target: Target; tabs: TabState[]; cancel: () => void; close: () => void }) {
   const tasks = tabs.filter(busy).length;
   const drafts = tabs.filter(tab => tab.draft).length;
   const sessions = tabs.filter(atRisk).length;
@@ -90,7 +90,7 @@ function WindowControls({ quit }: { quit: () => void }) {
 }
 
 export function Tabs({ children, settings, initial }: {
-  children: (report: Report, setup: Setup, configure: (setup: Setup) => void) => ReactNode;
+  children: (report: ReportPageSummary, setup: Setup, configure: (setup: Setup) => void) => ReactNode;
   settings: () => void;
   initial: Setup;
 }) {
@@ -101,7 +101,7 @@ export function Tabs({ children, settings, initial }: {
   const next = useRef(2);
   const selected = useRef<HTMLDivElement>(null);
   const current = useRef(active);
-  const update = useCallback((id: number, summary: Summary) => {
+  const update = useCallback((id: number, summary: PageSummary) => {
     const background = current.current !== id;
     setTabs(prev => prev.map(tab => tab.id !== id ? tab : { ...tab, ...summary,
       unread: background && (tab.unread || (busy(tab) && summary.status === 'Idle' && summary.conversation)),
@@ -161,12 +161,12 @@ export function Tabs({ children, settings, initial }: {
     function shortcut(event: KeyboardEvent) {
       if (event.isComposing || event.keyCode === 229) return;
       if (event.key === 'Escape' && !event.repeat && !event.defaultPrevented && !document.querySelector('dialog[open]')) {
-        document.querySelector<HTMLButtonElement>('.panel:not([hidden]) button[aria-label="Stop"]')?.click();
+        document.querySelector<HTMLButtonElement>('.page:not([hidden]) button[aria-label="Stop"]')?.click();
         return;
       }
       if (event.key === 'Enter' && event.target === document.body && !event.defaultPrevented && !event.repeat &&
           !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !document.querySelector('dialog[open]')) {
-        document.querySelector<HTMLButtonElement>('.panel:not([hidden]) .launch-actions .primary')?.click();
+        document.querySelector<HTMLButtonElement>('.page:not([hidden]) .launch-actions .primary')?.click();
         return;
       }
       if (!event.ctrlKey || event.altKey) return;
@@ -204,7 +204,7 @@ export function Tabs({ children, settings, initial }: {
     });
   }
   return <div className="workspace">
-    <nav aria-label="Sessions" data-tauri-drag-region="deep">
+    <nav className="tab-bar" aria-label="Sessions" data-tauri-drag-region="deep">
       <div className="tabs" onWheel={event => {
         if (!event.ctrlKey && !event.shiftKey && !event.deltaX) event.currentTarget.scrollLeft += event.deltaY;
       }}>{tabs.map(tab => {
@@ -221,9 +221,9 @@ export function Tabs({ children, settings, initial }: {
       <WindowControls quit={() => request('window')} />
     </nav>
     <OpenSessions.Provider value={open}>
-      {tabs.map(tab => <Panel key={tab.id} id={tab.id} active={tab.id === active} update={update}>
+      {tabs.map(tab => <Page key={tab.id} id={tab.id} active={tab.id === active} update={update}>
         {report => children(report, tab.setup, setup => setTabs(prev => prev.map(item => item.id === tab.id ? { ...item, setup } : item)))}
-      </Panel>)}
+      </Page>)}
     </OpenSessions.Provider>
     {closeError && <div className="notice" role="alert">Could not close Cap. Please try again.<button onClick={() => setCloseError(false)}>Dismiss</button></div>}
     {confirm !== null && <Confirmation tabs={tabs.filter(tab => confirm === 'window' || tab.id === confirm)} target={confirm}

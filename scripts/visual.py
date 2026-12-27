@@ -99,18 +99,18 @@ def capture(page, url, output, group):
     page.goto(url)
     button('New Session').wait_for()
     if group == 'launcher':
-        snap('launcher', '.launcher')
+        snap('launcher', '.launcher-page')
         for name in ['New Session', 'Resume Session']:
             button(name).hover()
-            snap(name.lower().replace(' ', '-') + '-hover', '.launcher')
+            snap(name.lower().replace(' ', '-') + '-hover', '.launcher-page')
     elif group == 'tabs':
         button('New tab').hover()
-        snap('add-hover', 'nav')
+        snap('add-hover', '.tab-bar')
         button('New tab').click()
         page.locator('.tab[data-active=false]').hover()
-        snap('tabs', 'nav')
+        snap('tabs', '.tab-bar')
         page.locator('.tab[data-active=true] .icon').hover()
-        snap('close-hover', 'nav')
+        snap('close-hover', '.tab-bar')
     elif group == 'dialogs':
         button('Settings').click()
         snap('settings', 'dialog')
@@ -159,11 +159,11 @@ def capture(page, url, output, group):
             page.reload()
             start()
             run(scenario)
-            page.locator('.transcript').wait_for()
+            page.locator('.conversation-transcript').wait_for()
             name = scenario.lower().replace(' ', '-')
             snap(name)
             if scenario in ('Showcase', 'Long Read'):
-                page.locator('.viewport').evaluate('node => node.scrollTop = 0')
+                page.locator('.conversation-viewport').evaluate('node => node.scrollTop = 0')
                 snap(name + '-start')
 
 

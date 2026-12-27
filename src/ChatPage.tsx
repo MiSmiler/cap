@@ -5,9 +5,9 @@ import { preference, type ModelDefault } from './config';
 import { StatusBar } from './StatusBar';
 import type { Turn } from './session';
 import { Approval, Choose } from './Approval';
-import type { Summary } from './Tabs';
+import type { PageSummary } from './Tabs';
 import type { AgentView, useAgent } from './agent';
-import './chat.css';
+import './chat-page.css';
 import { useDraft } from './useDraft';
 
 const toolIcons = { running: LoaderCircle, done: Check, failed: X, stopped: CircleAlert, unknown: CircleAlert };
@@ -43,7 +43,7 @@ const Exchange = memo(function Exchange({ turn, stopping }: { turn: Turn; stoppi
   return <article>
     {turn.prompt && <div className="user-message">
       <div className="prompt">{turn.prompt}</div>
-      <div className="prompt-meta">
+      <div className="message-footer user-message-footer">
         <CopyButton text={turn.prompt} label="Copy message" showLabel />
         {turn.sentAt !== undefined && <Timestamp at={turn.sentAt} />}
       </div>
@@ -75,7 +75,7 @@ const Exchange = memo(function Exchange({ turn, stopping }: { turn: Turn; stoppi
     {turn.notice && <p className="stop-note" role="status">{turn.notice}</p>}
     {turn.status === 'stopped' && <p className="stop-note" role="status">Stopped by you</p>}
     {turn.status === 'interrupted' && <p className="stop-note" role="alert">Connection lost. Partial reply preserved.</p>}
-    {!waiting && <div className="result">
+    {!waiting && <div className="message-footer agent-message-footer">
       {running && <span>{stopping ? 'Stopping…' : 'Generating…'}</span>}
       {reply && <CopyButton text={reply} label="Copy reply as Markdown" showLabel />}
       {turn.finishedAt !== undefined && <Timestamp at={turn.finishedAt} />}
@@ -83,7 +83,7 @@ const Exchange = memo(function Exchange({ turn, stopping }: { turn: Turn; stoppi
   </article>;
 });
 
-function History({ turns, live, pending }: { turns: Turn[]; live: AgentView | null; pending: string }) {
+function ConversationArea({ turns, live, pending }: { turns: Turn[]; live: AgentView | null; pending: string }) {
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const following = useRef(true);
@@ -121,13 +121,13 @@ function History({ turns, live, pending }: { turns: Turn[]; live: AgentView | nu
     observer.observe(content.current!);
     return () => observer.disconnect();
   }, []);
-  return <div className="history">
-    <div className="viewport" ref={viewport} onScroll={event => {
+  return <div className="conversation-area">
+    <div className="conversation-viewport" ref={viewport} onScroll={event => {
       const view = event.currentTarget;
       following.current = view.scrollHeight - view.clientHeight - view.scrollTop < 12;
       setAway(!following.current);
     }}>
-      <div className="column transcript" ref={content}>
+      <div className="column conversation-transcript" ref={content}>
         {live && <>
           {live.text && <Markdown source={live.text} streaming={false} />}
           {live.permissionCancelled && <p className="stop-note">Permission request cancelled outside an active turn.</p>}
@@ -148,14 +148,14 @@ function isImeKey(event: KeyboardEvent) {
   return event.isComposing || event.keyCode === 229;
 }
 
-export function Chat({ directory, agent, connection, report, openSettings, retry, saveDefault }: {
+export function ChatPage({ directory, agent, connection, report, openSettings, retry, saveDefault }: {
   saveDefault(value: ModelDefault): Promise<void>;
   retry: () => void;
   openSettings: () => void;
   directory: string;
   connection: ReturnType<typeof useAgent>;
   agent: string;
-  report: (summary: Summary) => void;
+  report: (summary: PageSummary) => void;
 }) {
   const chat = useRef<HTMLDivElement>(null);
   const live = connection.view!;
@@ -205,9 +205,9 @@ export function Chat({ directory, agent, connection, report, openSettings, retry
     chat.current?.querySelector('.approval')?.scrollIntoView({ block: 'center' });
   }
 
-  return <div className="chat" data-empty={!conversation} ref={chat}>
+  return <div className="chat-page" data-empty={!conversation} ref={chat}>
     <Choose.Provider value={live.status === 'Working…' ? connection.choose : null}>
-      {conversation ? <History turns={turns} live={live} pending={pending} />
+      {conversation ? <ConversationArea turns={turns} live={live} pending={pending} />
         : live?.error && <div className="column startup-failure">
           <p className="start-error" role="alert">{live.error}</p>
           {!sessionId && <button onClick={() => { retry(); field.current?.focus(); }}>Retry</button>}
