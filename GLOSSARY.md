@@ -50,6 +50,18 @@ Cap follows [ACP terminology](https://agentclientprotocol.com/protocol/v1/overvi
 
 **Status Bar**: The row of session controls and information on a Launcher Page or Chat Page. On the Launcher Page it contains session setup controls; on the Chat Page it shows the current session's details and status.
 
+### Tool calls
+
+**Tool Call Entry**: The representation of one tool call in the Conversation Area, including its execution status, details and any associated permission request.
+_Avoid_: Tool panel, Run command panel
+
+**Tool Call Details**: Information about a tool call beyond its title and execution status, such as its input, file changes and output.
+
+**Permission Prompt**: The part of a Tool Call Entry that presents a pending permission request, the operation under review and the available choices.
+_Avoid_: Permission panel, Approval card
+
+**Permission Decision**: The user's choice in response to a permission request. Neither cancellation of the request nor the execution outcome is a Permission Decision.
+
 ### Session selection
 
 **Folder Picker**: Cap's dialog for selecting a working directory, including path entry and recent folders. Distinct from the native folder picker.
