@@ -11,9 +11,12 @@ export type Tool = {
   output?: string;
 };
 
-type Text = ({ kind: 'text' } | { kind: 'thought' }) & { text: string; messageId?: string };
-export type Block = (Tool & { startedAt: number; endedAt?: number }) | Text;
-export type SessionEvent = Tool | Text | { kind: 'update'; id: string; changes: Partial<Omit<Tool, 'id' | 'kind'>> }
+type Chunk = { text: string; messageId?: string };
+type Text = Chunk & { kind: 'text' };
+type Thought = Chunk & { kind: 'thought' };
+type Timing = { startedAt: number; endedAt?: number };
+export type Block = Text | ((Tool | Thought) & Timing);
+export type SessionEvent = Tool | Text | Thought | { kind: 'update'; id: string; changes: Partial<Omit<Tool, 'id' | 'kind'>> }
   | ({ kind: 'permission'; id: string; changes: Partial<Pick<Tool, 'title' | 'input' | 'detail' | 'status'>> } & Permission)
   | { kind: 'resolved'; key: number; option: string | null }
   | { kind: 'notice'; message: string }
@@ -67,6 +70,12 @@ export function applyEvent(turn: Turn, event: SessionEvent, now: number): Turn {
       return { ...block, permission: undefined, decision: selected ? `Selected: ${selected.name}` : 'Permission cancelled' };
     }) };
   }
+  // ACP has no thought-end event. Measure until the next distinct activity or turn end.
+  const last = blocks.at(-1);
+  if (last?.kind === 'thought' && last.endedAt === undefined &&
+      (event.kind !== 'thought' || event.messageId !== last.messageId)) {
+    blocks[blocks.length - 1] = { ...last, endedAt: now };
+  }
   if (event.kind === 'finish') {
     return {
       ...turn, status: event.result, finishedAt: now,
@@ -97,11 +106,11 @@ export function applyEvent(turn: Turn, event: SessionEvent, now: number): Turn {
         startedAt: now, endedAt: changes.status && changes.status !== 'running' ? now : undefined });
     }
   } else {
-    const last = blocks.at(-1);
-    if (last?.kind === event.kind && last.messageId === event.messageId) {
+    if (last?.kind === event.kind && last.messageId === event.messageId &&
+        (last.kind !== 'thought' || last.endedAt === undefined)) {
       blocks[blocks.length - 1] = { ...last, text: last.text + event.text };
     } else {
-      blocks.push(event);
+      blocks.push(event.kind === 'thought' ? { ...event, startedAt: now } : event);
     }
   }
   return { ...turn, blocks };

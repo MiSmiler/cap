@@ -78,7 +78,7 @@ const Exchange = memo(function Exchange({ turn, stopping }: { turn: Turn; stoppi
           <Icon size={15} className={status ?? ''} aria-hidden="true" />
           <span className="activity-title" title={status}>{thought ? 'Thinking' : block.title}</span>
           {status && <span className="tool-status">{status}</span>}
-          {!thought && turn.sentAt !== undefined && <Elapsed startedAt={block.startedAt} endedAt={block.endedAt} />}
+          {turn.sentAt !== undefined && <Elapsed startedAt={block.startedAt} endedAt={block.endedAt} />}
           <ChevronRight className="disclosure" size={15} aria-hidden="true" />
         </summary>
         {thought ? <pre>{block.text}</pre> : <ToolCallDetails tool={block} />}

@@ -41,6 +41,32 @@ test('preserves chunk boundaries without merging across activity', () => {
   ]);
 });
 
+test('thinking starts on its first chunk, continues across chunks and stops at the next message', () => {
+  const first = { kind: 'thought', text: 'Plan', messageId: 'a' } as const;
+  const partial = replay({ kind: 'text', text: 'Start' }, first, { ...first, text: ' ahead' });
+  expect(partial.blocks[1]).toMatchObject({ text: 'Plan ahead', startedAt: 500 });
+  const next = applyEvent(partial, { ...first, messageId: 'b' }, 1600);
+  const reply = applyEvent(next, { kind: 'text', text: 'OK' }, 2000);
+  expect(partial.blocks[1]).not.toHaveProperty('endedAt');
+  expect(reply.blocks.slice(1, 3)).toMatchObject([
+    { startedAt: 500, endedAt: 1600 }, { startedAt: 1600, endedAt: 2000 },
+  ]);
+});
+
+test('an update to an earlier tool separates successive thinking intervals', () => {
+  const thought = { kind: 'thought', text: 'Check' } as const;
+  const turn = replay({ kind: 'tool', id: 'a', title: 'Read', status: 'running' }, thought,
+    { kind: 'update', id: 'a', changes: { status: 'done' } }, thought, { ...permission, id: 'b' });
+  expect(turn.blocks.slice(1)).toMatchObject([
+    { startedAt: 500, endedAt: 1000 }, { startedAt: 1500, endedAt: 2000 }, { id: 'b', permission: { key: 1 } },
+  ]);
+});
+
+test.each(['done', 'failed', 'stopped', 'interrupted'] as const)('freezes thinking when a turn ends: %s', result => {
+  const turn = replay({ kind: 'thought', text: 'Plan' }, { kind: 'finish', result });
+  expect(turn.blocks[0]).toMatchObject({ startedAt: 0, endedAt: 500 });
+});
+
 test('merges partial tool updates by id, retaining omitted input and timing', () => {
   const turn = replay(
     { kind: 'update', id: 'a', changes: { title: 'Read', input: 'marker.txt' } },
@@ -79,7 +105,7 @@ test('stopping freezes partial output and does not affect a later turn', () => {
   expect(replay({ kind: 'text', text: 'New' }).blocks).toHaveLength(1);
 });
 
-const permission: SessionEvent = {
+const permission: Extract<SessionEvent, { kind: 'permission' }> = {
   kind: 'permission', key: 1, id: 'a', changes: { input: 'marker.txt' },
   options: [{ name: 'No', optionId: 'reject', kind: 'reject_once' }],
 };
