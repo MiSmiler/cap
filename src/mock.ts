@@ -2,19 +2,20 @@ import { invoke } from '@tauri-apps/api/core';
 import type { ModelConfig } from './config';
 import type { AgentEvent, AgentSession } from './agent';
 import type { SessionEvent } from './session';
+import { gallery, requests, type PermissionCase } from './mockTools';
 
 export const scenarios = {
   Showcase: ['请用中文分析 Cap 的会话启动流程，给出代码和测试建议。', 'Review typography, paths, code, tables, links and tools in one response.'],
   'Long Read': ['写一份关于流式阅读体验的设计评审。', 'Scroll up during streaming, return to the bottom and resize the window.'],
   'Tool Calls': ['Update the settings loader and run its tests.', 'Expand a series of reads, edits and test results.'],
-  Permission: ['Run the demo command.', 'Approve or reject a command, or switch tabs to check approval reminders.'],
+  Permission: ['Review the proposed operation.', 'Choose a request or run all cases in sequence.'],
   'Long Running': ['Check every workspace package.', 'Use Normal to stop a long task or leave it running in another tab.'],
   'Tool Failure': ['Check the Rust project.', 'A failed tool should not prevent a normal answer or another turn.'],
   Disconnected: ['Inspect the project dependencies.', 'Lose the connection mid-turn. Check the partial answer and reset to reconnect.'],
 } as const;
 export type Sample = keyof typeof scenarios;
 export const samples = Object.keys(scenarios) as Sample[];
-export type Simulation = { sample: Sample; speed: 'Instant' | 'Normal' };
+export type Simulation = { sample: Sample; speed: 'Instant' | 'Normal'; permissionCase?: PermissionCase };
 export let lastSimulation: Simulation = { sample: 'Showcase', speed: 'Instant' };
 export function rememberSimulation(value: Simulation) { lastSimulation = value; }
 
@@ -88,8 +89,7 @@ const readingPosition = await workspace.sessions.get('workspace_preview_${i}').t
 \`\`\``).join('\n\n');
 
 type Step = SessionEvent | { kind: 'disconnect' };
-let nextKey = 0;
-function* timeline(sample: Sample): Generator<Step> {
+function* timeline({ sample, permissionCase }: Simulation): Generator<Step> {
   function* tool(id: string, title: string, detail: string, failed = false): Generator<Step> {
     yield { kind: 'tool', id, title, status: 'running' };
     yield { kind: 'update', id, changes: { status: failed ? 'failed' : 'done', detail } };
@@ -104,18 +104,11 @@ function* timeline(sample: Sample): Generator<Step> {
       break;
     case 'Long Read': yield { kind: 'text', text: longRead }; break;
     case 'Tool Calls':
-      yield { kind: 'thought', text: 'Check the existing fallback before editing the loader.' };
-      yield* tool('read', 'Read src/settings.ts', 'export const load = () => JSON.parse(localStorage.settings);');
-      yield { kind: 'text', text: 'The loader assumes the key exists. I’ll add a default.' };
-      yield* tool('edit', 'Edit src/settings.ts', `- JSON.parse(localStorage.settings)\n+ JSON.parse(localStorage.settings ?? '{}')`);
-      yield* tool('test', 'Run pnpm test', Array.from({ length: 18 }, (_, i) => `PASS settings fixture ${i + 1}`).join('\n'));
-      yield { kind: 'text', text: 'All 18 settings fixtures passed.' };
+      yield* gallery();
       break;
     case 'Permission':
-      yield { kind: 'permission', key: ++nextKey, id: 'check', changes: { title: 'Run command', input: 'echo CAP_DEMO' }, options: [
-        { optionId: 'deny', kind: 'reject_once', name: 'Reject' }, { optionId: 'allow', kind: 'allow_once', name: 'Allow once' },
-      ] };
-      return;
+      yield* requests(permissionCase);
+      break;
     case 'Long Running':
       yield { kind: 'text', text: 'Checking 32 packages in dependency order.' };
       for (let i = 1; i <= 32; i++) yield* tool(String(i), `Check package ${i}`, 'No diagnostics.');
@@ -134,8 +127,8 @@ function* timeline(sample: Sample): Generator<Step> {
   yield { kind: 'finish', result: 'done' };
 }
 
-function* stream(sample: Sample, instant: boolean): Generator<Step> {
-  for (const step of timeline(sample)) {
+function* stream(simulation: Simulation, instant: boolean): Generator<Step> {
+  for (const step of timeline(simulation)) {
     if (!instant && (step.kind === 'text' || step.kind === 'thought')) {
       const chars = Array.from(step.text);
       for (let i = 0; i < chars.length; i += 5) yield { ...step, text: chars.slice(i, i + 5).join('') };
@@ -162,7 +155,7 @@ function mockConfig(index: number): ModelConfig {
 export function createMock(emit: (event: AgentEvent) => void, settings: () => Simulation): AgentSession {
   let config = mockConfig(0);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let pending: { key: number; turn: number } | undefined;
+  let pending: { key: number; id: string; turn: number; next(): void } | undefined;
   function clear() { clearTimeout(timer); pending = undefined; }
   function send(turn: number, event: SessionEvent) { emit({ kind: 'turn', turn, event }); }
   return {
@@ -179,16 +172,16 @@ export function createMock(emit: (event: AgentEvent) => void, settings: () => Si
       return config;
     },
     async prompt(turn) {
-      const { sample, speed } = settings();
-      const instant = speed === 'Instant';
-      const events = stream(sample, instant);
+      const simulation = settings();
+      const instant = simulation.speed === 'Instant';
+      const events = stream(simulation, instant);
       function next() {
         for (;;) {
           const step = events.next().value;
           if (!step) return;
           if (step.kind === 'disconnect') return emit({ kind: 'failed', message: 'Mock agent disconnected.' });
           send(turn, step);
-          if (step.kind === 'permission') { pending = { key: step.key, turn }; return; }
+          if (step.kind === 'permission') { pending = { key: step.key, id: step.id, turn, next }; return; }
           if (step.kind === 'finish') return;
           if (!instant) { timer = setTimeout(next, step.kind === 'text' || step.kind === 'thought' ? 42 : 450); return; }
         }
@@ -198,11 +191,11 @@ export function createMock(emit: (event: AgentEvent) => void, settings: () => Si
     async stop(turn) { clear(); send(turn, { kind: 'finish', result: 'stopped' }); },
     async choose(key, option) {
       if (pending?.key !== key) throw new Error('Approval is no longer available.');
-      const { turn } = pending;
+      const { turn, id, next } = pending;
       pending = undefined;
       send(turn, { kind: 'resolved', key, option });
-      send(turn, { kind: 'update', id: 'check', changes: { status: option === 'allow' ? 'done' : 'failed' } });
-      send(turn, { kind: 'finish', result: 'done' });
+      send(turn, { kind: 'update', id, changes: { status: option === 'deny' ? 'stopped' : 'done' } });
+      next();
     },
     async close() { clear(); },
   };

@@ -3,6 +3,7 @@ import { Flyout } from './Flyout';
 import { Bot, X, CircleAlert, Folder, LoaderCircle, TriangleAlert } from 'lucide-react';
 import { SettingsButton } from './Settings';
 import { samples, scenarios, type Simulation, type Sample } from './mock';
+import { permissionCases, type PermissionCase } from './mockTools';
 import type { AgentView } from './agent';
 import './status.css';
 
@@ -27,9 +28,13 @@ function SessionStatus({ directory, folder, agent, state, approval, mock, models
         <label>Scenario<select value={mock.sample} onChange={event => mock.select({ sample: event.target.value as Sample, speed: mock.speed })}>
           {samples.map(name => <option key={name}>{name}</option>)}
         </select></label>
+        {mock.sample === 'Permission' && <label>Case<select value={mock.permissionCase ?? permissionCases[0]}
+          onChange={event => mock.select({ sample: mock.sample, speed: mock.speed, permissionCase: event.target.value as PermissionCase })}>
+          {permissionCases.map(name => <option key={name}>{name}</option>)}
+        </select></label>}
         <p>{scenarios[mock.sample][1]}</p>
         <div role="group" aria-label="Playback">{(['Instant', 'Normal'] as const).map(speed =>
-          <button key={speed} aria-pressed={speed === mock.speed} onClick={() => mock.select({ sample: mock.sample, speed })}>{speed}</button>)}</div>
+          <button key={speed} aria-pressed={speed === mock.speed} onClick={() => mock.select({ sample: mock.sample, speed, permissionCase: mock.permissionCase })}>{speed}</button>)}</div>
         <footer><button disabled={!ready && !disconnected} onClick={() => { close(); mock.reset(); }}>Reset Session</button>
           <button disabled={!ready} onClick={() => { close(); mock.run(); }}>Run Scenario</button></footer>
       </div>}
