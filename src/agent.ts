@@ -1,7 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { applyEvent, replay, type HistoryItem, type SessionEvent, type Turn } from './session';
-import { applyPreference, readConfig, type AcpOption, type ModelConfig } from './config';
+import { applyPreference, readConfig, type AcpOption, type ModelConfig, type ModelDefault } from './config';
 import type { Preferences } from './Settings';
 import { createMock, lastSimulation, rememberSimulation, scenarios, type Simulation } from './mock';
 
@@ -52,6 +52,7 @@ export type AgentView = {
   config?: ModelConfig;
   configuring?: boolean;
   configError?: string;
+  failedDefault?: ModelDefault;
   turns: Turn[];
   text: string;
   error?: string;
@@ -62,9 +63,18 @@ export type AgentView = {
   title?: string;
 };
 
+function matchesDefault(config: ModelConfig | undefined, desired: ModelDefault) {
+  return config?.model.currentValue === desired.model &&
+    (desired.effort == null || config.effort?.currentValue === desired.effort);
+}
+
 export function update(view: AgentView, event: AgentEvent, now: number): AgentView {
   switch (event.kind) {
-    case 'config': return { ...view, config: event.config };
+    case 'config':
+      if (view.failedDefault && matchesDefault(event.config, view.failedDefault)) {
+        return { ...view, config: event.config, configError: undefined, failedDefault: undefined };
+      }
+      return { ...view, config: event.config };
     case 'title': return { ...view, title: event.title.trim() };
     case 'creating': return { ...view, status: 'Creating session…' };
     case 'sessions': return { ...view, entries: event.entries };
@@ -135,7 +145,7 @@ export function useAgent() {
         const desired = settings?.model_defaults?.[simulate ? 'mock' : 'agy'];
         const initial = latest.current;
         if (desired) void modify(session, change => applyPreference(initial, desired, change),
-          'Could not apply the saved default. Check the current model and effort.');
+          'Could not apply the saved default. Check the current model and effort.', desired);
       }
     }
     try {
@@ -163,28 +173,33 @@ export function useAgent() {
     });
   }
 
-  async function modify(session: AgentSession, run: (change: AgentSession['configure']) => Promise<unknown>, message: string) {
+  async function modify(session: AgentSession, run: (change: AgentSession['configure']) => Promise<unknown>, message: string, desired?: ModelDefault) {
     changing.current = true;
-    setView(prev => prev && { ...prev, configuring: true, configError: undefined });
+    setView(prev => prev && { ...prev, configuring: true, configError: undefined, failedDefault: undefined });
     let configError: string | undefined;
     try {
       await run(async (id, value) => {
         const before = latest.current;
         const response = await session.configure(id, value);
         if (current.current !== session) throw new Error('Session closed.');
-        // A notification received while waiting is more recent than the request snapshot.
-        if (before === latest.current) latest.current = response;
+        // Startup notifications can repeat the pre-request selection while the change is in flight.
+        const notified = latest.current;
+        if (before === notified || (before && notified &&
+          before.model.currentValue === notified.model.currentValue &&
+          before.effort?.currentValue === notified.effort?.currentValue)) {
+          latest.current = response;
+        }
         const config = latest.current;
         if (!config) throw new Error('Configuration unavailable.');
         setView(prev => prev && { ...prev, config });
         return config;
       });
     } catch {
-      configError = message;
+      if (!desired || !matchesDefault(latest.current, desired)) configError = message;
     } finally {
       if (current.current === session) {
         changing.current = false;
-        setView(prev => prev && { ...prev, configuring: false, configError });
+        setView(prev => prev && { ...prev, configuring: false, configError, failedDefault: configError ? desired : undefined });
       }
     }
   }
@@ -196,7 +211,7 @@ export function useAgent() {
   }
 
   function dismissError() {
-    setView(prev => prev && { ...prev, configError: undefined });
+    setView(prev => prev && { ...prev, configError: undefined, failedDefault: undefined });
   }
 
   function prompt(text: string) {

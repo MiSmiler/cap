@@ -125,6 +125,40 @@ test('a new ACP session applies its own default only when ready', async () => {
   expect(result.current.view?.config?.model.currentValue).toBe('saved');
 });
 
+test('a repeated startup snapshot does not mask a successful model change or skip effort', async () => {
+  const { result, start } = page();
+  const session = await start({ ...preferences(), model_defaults: { agy: { model: 'saved', effort: 'low' } } });
+  const saved = (currentValue: string): AcpOption[] => [...options('saved'), {
+    id: 'level', category: 'thought_level', type: 'select', currentValue,
+    options: ['low', 'high'].map(value => ({ value, name: value })),
+  }];
+  configure.mockResolvedValueOnce(saved('high')).mockResolvedValueOnce(saved('low'));
+  await act(async () => {
+    session.emit({ kind: 'options', options: options('initial') });
+    session.emit({ kind: 'ready', id: 'new' });
+    session.emit({ kind: 'options', options: options('initial') });
+  });
+  expect(result.current.view?.config?.effort?.currentValue).toBe('low');
+  expect(result.current.view?.configError).toBeUndefined();
+});
+
+test('a late confirmation clears only the saved default warning', async () => {
+  const { result, start } = page();
+  const session = await start();
+  configure.mockRejectedValueOnce(new Error('Timeout'));
+  await act(async () => {
+    session.emit({ kind: 'options', options: options('initial') });
+    session.emit({ kind: 'ready', id: 'new' });
+  });
+  expect(result.current.view?.configError).toBeTruthy();
+  act(() => session.emit({ kind: 'options', options: options('saved') }));
+  expect(result.current.view?.configError).toBeUndefined();
+  configure.mockRejectedValueOnce(new Error('Rejected'));
+  await act(async () => result.current.configure('model', 'temporary'));
+  act(() => session.emit({ kind: 'options', options: options('saved') }));
+  expect(result.current.view?.configError).toBeTruthy();
+});
+
 test('a new Mock session uses the Mock default rather than the ACP default', async () => {
   const { result } = page();
   await act(() => result.current.start('/project', preferences(), true, vi.fn()));
