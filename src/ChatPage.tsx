@@ -238,7 +238,7 @@ export function ChatPage({ directory, agent, connection, report, openSettings, r
       directory, folder, agent,
       state: live.status,
       models: live.config && { config: live.config, conversation, configure: connection.configure, saveDefault: remember,
-        disabled: live.status !== 'Ready' || !!live.configuring },
+        disabled: live.status !== 'Ready', configuring: live.configuring },
       approval: pending ? goToApproval : undefined,
       mock: connection.controls && { ...connection.controls, reset: retry },
     }} />
