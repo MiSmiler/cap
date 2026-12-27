@@ -4,6 +4,7 @@ Cap is a compact desktop ACP client for reading long conversations and working a
 
 - Share the session controller and UI between Mock and ACP. Simulate behavior at the session boundary; test wire behavior with the Rust test peer. Add abstractions for observed needs, not hypothetical agents.
 - Use the existing control density and shared CSS variables. Keep menu rows, forms, titles and hover fills compact. Preserve click targets and visible keyboard focus. Never shrink reading text or the composer to make controls fit.
+- Prefer neutral, low-saturation surfaces and subtle borders. Reserve accent colors for meaningful states and actions so controls don't compete with conversation content.
 - Run `pnpm test` and `pnpm build` for frontend changes. For Rust changes run `cargo fmt --check`, `cargo test --locked` and `cargo clippy --locked --all-targets -- -D warnings` in `src-tauri`.
 
 ## Domain knowledge
