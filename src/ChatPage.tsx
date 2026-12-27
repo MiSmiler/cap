@@ -1,16 +1,31 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, LoaderCircle, Square, TriangleAlert, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Brain, Check, ChevronRight, CircleAlert, LoaderCircle, Square, TriangleAlert, X } from 'lucide-react';
 import { CopyButton, Markdown } from './Markdown';
 import { preference, selected, type ModelDefault } from './config';
 import { StatusBar } from './StatusBar';
 import type { Turn } from './session';
 import { Approval, Choose } from './Approval';
+import { ToolCallDetails } from './ToolCallDetails';
 import type { PageSummary } from './Tabs';
 import type { AgentView, useAgent } from './agent';
 import './chat-page.css';
 import { useDraft } from './useDraft';
 
-const toolIcons = { running: LoaderCircle, done: Check, failed: X, stopped: CircleAlert, unknown: CircleAlert };
+function StoppedIcon({ size, className }: { size: number; className: string }) {
+  return <svg width={size} height={size} className={className} viewBox="0 0 16 16" aria-hidden="true">
+    <circle cx="8" cy="8" r="7" fill="currentColor" />
+    <rect x="3" y="7" width="10" height="2" rx="0.5" fill="var(--canvas)" />
+  </svg>;
+}
+
+function UnknownIcon({ size, className }: { size: number; className: string }) {
+  return <svg width={size} height={size} className={className} viewBox="0 0 24 24" aria-hidden="true"
+    fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+    <path d="M6.5 7a5.5 5 0 1 1 9 4c-2 1.5-3.5 2-3.5 4M12 20h.01" />
+  </svg>;
+}
+
+const toolIcons = { running: LoaderCircle, done: Check, failed: X, stopped: StoppedIcon, unknown: UnknownIcon };
 
 function Elapsed({ startedAt, endedAt }: { startedAt: number; endedAt?: number }) {
   const [now, setNow] = useState(startedAt);
@@ -56,20 +71,17 @@ const Exchange = memo(function Exchange({ turn, stopping }: { turn: Turn; stoppi
         return <Approval key={`approval-${block.permission.key}`} request={block.permission} tool={block} />;
       }
       const thought = block.kind === 'thought';
-      const status = thought ? null : block.status;
-      const Icon = status ? toolIcons[status] : ChevronRight;
+      const status = thought ? undefined : block.status;
+      const Icon = status ? toolIcons[status] : Brain;
       return <details key={index} className="activity" data-tool-status={status}>
         <summary>
-          <Icon size={15} className={thought ? 'disclosure' : status ?? ''} aria-hidden="true" />
-          {thought ? 'Thinking' : <>
-            <span className="tool-title" title={status ?? undefined}>{block.title}</span>
-            <span className="tool-status">{status}</span>
-            {turn.sentAt !== undefined && <Elapsed startedAt={block.startedAt} endedAt={block.endedAt} />}
-            <ChevronDown className="tool-toggle" size={15} aria-hidden="true" />
-          </>}
+          <Icon size={15} className={status ?? ''} aria-hidden="true" />
+          <span className="activity-title" title={status}>{thought ? 'Thinking' : block.title}</span>
+          {status && <span className="tool-status">{status}</span>}
+          {!thought && turn.sentAt !== undefined && <Elapsed startedAt={block.startedAt} endedAt={block.endedAt} />}
+          <ChevronRight className="disclosure" size={15} aria-hidden="true" />
         </summary>
-        {!thought && block.decision && <p className="decision">Permission · {block.decision}</p>}
-        <pre>{thought ? block.text : [block.input, block.detail, block.output].filter(Boolean).join('\n\n') || 'No details available.'}</pre>
+        {thought ? <pre>{block.text}</pre> : <ToolCallDetails tool={block} />}
       </details>;
     })}
     {turn.notice && <p className="stop-note" role="status">{turn.notice}</p>}
@@ -117,15 +129,25 @@ function ConversationArea({ turns, live, pending }: { turns: Turn[]; live: Agent
     const observer = new ResizeObserver(() => {
       if (following.current) toBottom();
     });
-    observer.observe(viewport.current!);
-    observer.observe(content.current!);
-    return () => observer.disconnect();
-  }, []);
-  return <div className="conversation-area">
-    <div className="conversation-viewport" ref={viewport} onScroll={event => {
-      const view = event.currentTarget;
+    const view = viewport.current!;
+    function syncFollowing() {
       following.current = view.scrollHeight - view.clientHeight - view.scrollTop < 12;
       setAway(!following.current);
+    }
+    observer.observe(view);
+    observer.observe(content.current!);
+    view.addEventListener('scroll', syncFollowing);
+    view.addEventListener('toggle', syncFollowing, true);
+    return () => {
+      observer.disconnect();
+      view.removeEventListener('scroll', syncFollowing);
+      view.removeEventListener('toggle', syncFollowing, true);
+    };
+  }, []);
+  return <div className="conversation-area">
+    <div className="conversation-viewport" ref={viewport} onClickCapture={event => {
+      // Pause before native disclosure changes layout, even if ResizeObserver runs before toggle.
+      if (event.target instanceof Element && event.target.closest('summary')) following.current = false;
     }}>
       <div className="column conversation-transcript" ref={content}>
         {live && <>

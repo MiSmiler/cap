@@ -1,0 +1,28 @@
+.activity[data-tool-status] .failed { color: var(--error); }
+.tool-details {
+  max-height: 40vh;
+  overflow: auto;
+  padding-left: 7px;
+}
+.tool-part { padding: 5px 8px; min-width: 0; }
+.part-label, .decision, .tool-details summary { font-size: 12px; color: var(--muted); }
+.part-label { font-weight: 600; }
+.tool-path { font-weight: 500; white-space: pre-wrap; }
+.tool-details pre {
+  margin: 3px 0;
+  font-size: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tool-details summary { width: fit-content; cursor: pointer; padding: 3px 0; }
+.tool-details summary:hover { color: var(--ink); }
+.decision { margin: 4px 8px; }
+
+.approval-body .tool-details { font-size: max(12px, calc(var(--text) - 1px)); }
+.approval-body { padding-bottom: 4px; }
+.approval-body .approval-options { display: flex; flex-wrap: wrap; padding-left: 23px; gap: 6px; }
+.approval-body .approval-options button { width: auto; max-width: 100%; }
+.tool-path { border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.tool-part:has(.tool-path) .part-label { display: none; }
+.tool-details .tool-part:only-child:not(:has(details)) .part-label { display: none; }
+.tool-part + .tool-part { margin-top: 4px; }

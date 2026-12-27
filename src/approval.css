@@ -6,13 +6,10 @@
 }
 .approval {
   margin-block: 5px;
-  border: 1px solid var(--attention-line);
-  border-radius: 5px;
-  background: var(--canvas);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
 }
-.approval-heading, .approval-jump {
+.approval-jump {
   background: var(--attention-bg);
   color: var(--attention);
   border-color: var(--attention-line);
@@ -21,25 +18,14 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  border-radius: 4px 4px 0 0;
-  padding: 5px 9px;
+  color: var(--attention);
+  padding-block: 5px;
+  flex-wrap: wrap;
   font-weight: 600;
 }
 .approval-heading svg { flex: none; }
 .approval-heading span { color: var(--muted); font-weight: 400; }
 .approval-heading svg, .approval-jump svg:first-child { color: var(--attention-icon); }
-.approval-body { padding: 4px; }
-.approval pre {
-  margin: 0;
-  padding: 5px 6px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  overflow: auto;
-  max-height: 25vh;
-  font-size: calc(var(--text) * .93);
-}
-.approval summary { width: fit-content; cursor: pointer; color: var(--muted); padding: 2px 6px; }
-.approval summary:hover { color: var(--ink); }
 .approval-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .approval-options:not(:first-child) { margin-top: 3px; }
 .approval-options button {
