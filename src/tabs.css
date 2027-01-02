@@ -11,6 +11,9 @@
 .window-controls svg { stroke-width: 1.6; }
 .window-controls button:hover:enabled { background: light-dark(#00000010, #ffffff18); }
 .window-controls .quit:hover:enabled { background: #c42b1c; color: white; }
+@media (max-width: 360px) {
+  .tab-bar[data-mac-inset=true] .drag-space { flex-basis: 14px; }
+}
 @media (max-width: 300px) {
   .drag-space { flex-basis: 14px; }
   .window-controls button { width: 26px; }

@@ -44,6 +44,14 @@ fn main() {
             window.shadow = true;
         }
     }
+    if cfg!(target_os = "macos") {
+        for window in &mut context.config_mut().app.windows {
+            window.title_bar_style = tauri::TitleBarStyle::Overlay;
+            window.hidden_title = true;
+            window.traffic_light_position =
+                Some(tauri::utils::config::LogicalPosition { x: 12.0, y: 20.0 });
+        }
+    }
     tauri::Builder::default()
         .manage(agent::Sessions::default())
         .on_window_event(|window, event| {

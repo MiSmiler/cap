@@ -1,4 +1,4 @@
-import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { invoke, isTauri } from '@tauri-apps/api/core';
@@ -56,6 +56,56 @@ async function zoom(key: string) {
   const dpi = await getCurrentWindow().scaleFactor();
   const step = Math.round(window.devicePixelRatio / dpi * 10) + (key === '-' ? -1 : 1);
   await view.setZoom(Math.min(30, Math.max(5, step)) / 10);
+}
+
+// Measured on macOS 27.2.1 with traffic_light_position (12, 20): green button ends at 72pt.
+const MAC_TRAFFIC_LIGHT_SPACE = 78;
+const TAB_BAR_HEIGHT = 36;
+const isMacApp = () => isTauri() && navigator.userAgent.includes('Macintosh');
+
+function useMacTabBarZoom(): number | null {
+  const [zoom, setZoom] = useState<number | null>(() => (isMacApp() ? 1 : null));
+  useEffect(() => {
+    if (!isMacApp()) return;
+    const win = getCurrentWindow();
+    let active = true;
+    let frame = 0;
+    let request = 0;
+    function sync() {
+      const current = ++request;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        void Promise.allSettled([win.isFullscreen(), win.scaleFactor(), win.innerSize()]).then(([fullscreen, dpi, size]) => {
+          if (!active || current !== request) return;
+          if (fullscreen.status === 'fulfilled' && fullscreen.value) {
+            setZoom(null);
+            return;
+          }
+          let next = 1;
+          if (dpi.status === 'fulfilled' && size.status === 'fulfilled' && dpi.value > 0 && window.innerWidth > 0) {
+            const ratio = size.value.width / dpi.value / window.innerWidth;
+            if (Number.isFinite(ratio) && ratio > 0) next = ratio;
+          }
+          setZoom(prev => {
+            if (prev === null) return next;
+            const prevSpace = Math.ceil(MAC_TRAFFIC_LIGHT_SPACE / prev);
+            const nextSpace = Math.ceil(MAC_TRAFFIC_LIGHT_SPACE / next);
+            const prevHeight = prev < 1 ? Math.ceil(TAB_BAR_HEIGHT / prev) : TAB_BAR_HEIGHT;
+            const nextHeight = next < 1 ? Math.ceil(TAB_BAR_HEIGHT / next) : TAB_BAR_HEIGHT;
+            return prevSpace === nextSpace && prevHeight === nextHeight ? prev : next;
+          });
+        });
+      });
+    }
+    sync();
+    window.addEventListener('resize', sync);
+    return () => {
+      active = false;
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize', sync);
+    };
+  }, []);
+  return zoom;
 }
 
 function WindowControls({ quit }: { quit: () => void }) {
@@ -203,8 +253,14 @@ export function Tabs({ children, settings, initial }: {
       select(tab.id);
     });
   }
+  const macZoom = useMacTabBarZoom();
+  const macInset: CSSProperties | undefined = macZoom === null ? undefined : {
+    paddingInlineStart: Math.ceil(MAC_TRAFFIC_LIGHT_SPACE / macZoom),
+    ...(macZoom < 1 ? { height: Math.ceil(TAB_BAR_HEIGHT / macZoom) } : {}),
+  };
   return <div className="workspace">
-    <nav className="tab-bar" aria-label="Sessions" data-tauri-drag-region="deep">
+    <nav className="tab-bar" aria-label="Sessions" data-tauri-drag-region="deep"
+      data-mac-inset={macZoom !== null || undefined} style={macInset}>
       <div className="tabs" onWheel={event => {
         if (!event.ctrlKey && !event.shiftKey && !event.deltaX) event.currentTarget.scrollLeft += event.deltaY;
       }}>{tabs.map(tab => {
