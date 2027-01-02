@@ -5,6 +5,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { Minus, Plus, Settings as Gear, X } from 'lucide-react';
 import './settings.css';
 
+const DEFAULT_PROXY_URL = 'http://127.0.0.1:7897';
+
 export type Preferences = {
   model_defaults?: Record<string, ModelDefault>;
   theme: 'light' | 'dark' | 'system';
@@ -31,7 +33,10 @@ export function SettingsDialog({ initial, onClose }: {
   onClose: (saved?: Preferences) => void;
 }) {
   const dialog = useModal();
-  const [draft, setDraft] = useState(initial);
+  const [draft, setDraft] = useState(() => ({
+    ...initial,
+    proxy_url: initial.proxy_url || DEFAULT_PROXY_URL,
+  }));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -94,7 +99,7 @@ export function SettingsDialog({ initial, onClose }: {
         <label className="toggle"><input type="checkbox" checked={draft.use_proxy}
           onChange={event => update({ use_proxy: event.target.checked })} />Use custom HTTP proxy</label>
         <input type="text" aria-label="HTTP proxy URL" autoComplete="off" spellCheck={false}
-          placeholder="http://127.0.0.1:7897" disabled={!draft.use_proxy} value={draft.proxy_url}
+          disabled={!draft.use_proxy} value={draft.proxy_url}
           onChange={event => update({ proxy_url: event.target.value })} />
         <p>Applies to new agents only. When off, agents inherit the environment.</p>
         <label className="toggle proxy-check">
